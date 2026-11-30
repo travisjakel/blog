@@ -8,7 +8,6 @@ date: "2026-11-30"
 categories: [R, OKF, DuckDB, RAG, knowledge graph, data.table]
 image: iml-graph.png
 code-overflow: scroll
-draft: true
 ---
 
 A long technical book is good to read and awkward to query. Which chapters cover local
