@@ -2,12 +2,15 @@
   {
     "listing": "/python.html",
     "items": [
+      "/posts/iml-book-python/index.html",
       "/posts/okf-python-rag/index.html"
     ]
   },
   {
     "listing": "/index.html",
     "items": [
+      "/posts/iml-book-python/index.html",
+      "/posts/iml-book-r/index.html",
       "/posts/okf-python-rag/index.html",
       "/posts/okf-r-duckdb/index.html"
     ]
@@ -15,6 +18,7 @@
   {
     "listing": "/r.html",
     "items": [
+      "/posts/iml-book-r/index.html",
       "/posts/okf-r-duckdb/index.html"
     ]
   }

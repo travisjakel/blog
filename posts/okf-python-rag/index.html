@@ -8,7 +8,7 @@
 
 <meta name="author" content="Travis Jakel">
 <meta name="dcterms.date" content="2026-06-22">
-<meta name="description" content="Google’s Open Knowledge Format gives AI agents curated context as folders of markdown. Here’s a one-command way to load a bundle into a portable DuckDB catalog and run semantic search over it — from Python (or R).">
+<meta name="description" content="The Open Knowledge Format describes curated knowledge for AI agents as a folder of markdown files. This post loads one into a DuckDB catalog from Python, then queries its graph, its trust and lifecycle fields, and its text.">
 
 <title>Make any OKF knowledge bundle searchable: DuckDB + embeddings in Python – Travis Jakel</title>
 <style>
@@ -84,7 +84,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../../site_libs/bootstrap/bootstrap-dd88b262ec83d82347d56e0b0c7233ec.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-571acde573a3a9828925b70c56ca5ce3.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -163,11 +163,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#one-command-from-a-url" id="toc-one-command-from-a-url" class="nav-link active" data-scroll-target="#one-command-from-a-url">One command, from a URL</a></li>
-  <li><a href="#in-python" id="toc-in-python" class="nav-link" data-scroll-target="#in-python">In Python</a></li>
-  <li><a href="#semantic-search-no-vector-db" id="toc-semantic-search-no-vector-db" class="nav-link" data-scroll-target="#semantic-search-no-vector-db">Semantic search, no vector DB</a></li>
-  <li><a href="#the-reusable-pattern" id="toc-the-reusable-pattern" class="nav-link" data-scroll-target="#the-reusable-pattern">The reusable pattern</a></li>
-  <li><a href="#honest-scope" id="toc-honest-scope" class="nav-link" data-scroll-target="#honest-scope">Honest scope</a></li>
+  <li><a href="#install-and-get-a-bundle" id="toc-install-and-get-a-bundle" class="nav-link active" data-scroll-target="#install-and-get-a-bundle">Install, and get a bundle</a></li>
+  <li><a href="#validate" id="toc-validate" class="nav-link" data-scroll-target="#validate">Validate</a></li>
+  <li><a href="#load-it-into-duckdb" id="toc-load-it-into-duckdb" class="nav-link" data-scroll-target="#load-it-into-duckdb">Load it into DuckDB</a></li>
+  <li><a href="#the-graph-is-more-than-body-links" id="toc-the-graph-is-more-than-body-links" class="nav-link" data-scroll-target="#the-graph-is-more-than-body-links">The graph is more than body links</a></li>
+  <li><a href="#trust-and-lifecycle" id="toc-trust-and-lifecycle" class="nav-link" data-scroll-target="#trust-and-lifecycle">Trust and lifecycle</a></li>
+  <li><a href="#context-for-a-model-without-embeddings" id="toc-context-for-a-model-without-embeddings" class="nav-link" data-scroll-target="#context-for-a-model-without-embeddings">Context for a model, without embeddings</a></li>
+  <li><a href="#semantic-search-no-vector-database" id="toc-semantic-search-no-vector-database" class="nav-link" data-scroll-target="#semantic-search-no-vector-database">Semantic search, no vector database</a></li>
+  <li><a href="#straight-from-a-url" id="toc-straight-from-a-url" class="nav-link" data-scroll-target="#straight-from-a-url">Straight from a URL</a></li>
+  <li><a href="#scope-honestly" id="toc-scope-honestly" class="nav-link" data-scroll-target="#scope-honestly">Scope, honestly</a></li>
   </ul>
 </nav>
     </div>
@@ -189,7 +193,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <div>
   <div class="description">
-    <p>Google’s Open Knowledge Format gives AI agents curated context as folders of markdown. Here’s a one-command way to load a bundle into a portable DuckDB catalog and run semantic search over it — from Python (or R).</p>
+    <p>The Open Knowledge Format describes curated knowledge for AI agents as a folder of markdown files. This post loads one into a DuckDB catalog from Python, then queries its graph, its trust and lifecycle fields, and its text.</p>
   </div>
 </div>
 
@@ -210,6 +214,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     </div>
   </div>
   
+    <div>
+    <div class="quarto-title-meta-heading">Modified</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date-modified">November 30, 2026</p>
+    </div>
+  </div>
     
   </div>
   
@@ -218,67 +228,154 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<p>If you’re building with AI agents, you’ve felt the context problem: the model is only as good as the curated knowledge you feed it. In June 2026 Google Cloud proposed a standard for exactly that — the <a href="https://github.com/GoogleCloudPlatform/knowledge-catalog">Open Knowledge Format (OKF)</a>: a vendor-neutral way to represent organizational knowledge as <strong>a directory of markdown files with YAML frontmatter</strong>. One concept per file, markdown links as a graph, no required tooling. It formalizes the “LLM wiki” pattern teams were already hacking together.</p>
-<p>The format is intentionally minimal, which leaves an obvious question: once you <em>have</em> an OKF bundle, how do you <strong>query</strong> it — or feed it to a retrieval pipeline? Google shipped a producer and a visualizer; the community added validators. What was missing was a loader that makes a bundle <strong>queryable and searchable</strong>.</p>
-<p><a href="https://github.com/travisjakel/okf-ingest"><strong>okf-ingest</strong></a> fills that gap. It reads a bundle, validates it (permissively, per spec), loads it into a portable <strong>DuckDB</strong> catalog, and lets you <strong>semantically search</strong> it — in Python and R, over the same catalog file. (Disclosure: it’s my tool.)</p>
-<section id="one-command-from-a-url" class="level2">
-<h2 class="anchored" data-anchor-id="one-command-from-a-url">One command, from a URL</h2>
-<p>Install and ingest a bundle straight from GitHub — no clone, no download dance. The CLI handles git URLs and tar/zip archives, clones/extracts to a temp dir, finds the bundle, and cleans up:</p>
+<p><em>Rewritten on 2026-11-30 for OKF v0.3 and okf-ingest 0.14.2. The June version of this post covered v0.1.</em></p>
+<p>An AI agent is only as good as the context it is given. The <a href="https://github.com/open-knowledge-format/open-knowledge-format">Open Knowledge Format (OKF)</a> is a small, vendor-neutral convention for that context: <strong>a directory of markdown files with YAML frontmatter</strong>, one concept per file, with ordinary links between files forming a graph. There is no database and no required tooling. Google Cloud proposed it in June 2026, and the spec, now at v0.3, lives in its own organisation.</p>
+<p>That minimalism leaves a practical question. Once you have a bundle, how do you query it, check it, or feed it to a retrieval pipeline? <a href="https://github.com/travisjakel/okf-ingest"><strong>okf-ingest</strong></a> is my answer: it reads a bundle, validates it the permissive way the spec asks for, and loads it into a <strong>DuckDB</strong> catalog you can query from Python or R. Disclosure: I wrote it.</p>
+<section id="install-and-get-a-bundle" class="level2">
+<h2 class="anchored" data-anchor-id="install-and-get-a-bundle">Install, and get a bundle</h2>
+<p>The spec repository ships four reference bundles. This post uses <code>acme_retail</code>, a small finance knowledge base with metrics, policies and attested SQL computations.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install okf-ingest</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> ingest https://github.com/GoogleCloudPlatform/knowledge-catalog.git <span class="dt">\</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--subdir</span> okf/samples/bitcoin <span class="at">--db</span> kb.duckdb</span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ingested ... -&gt; kb.duckdb</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   concepts=… conformant=… (True) errors=0 warnings=… links=… broken=…</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>validate</code> is a CI-friendly linter (non-zero exit on non-conformance); <code>query</code> runs SQL or a body search over the catalog:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> validate ./my-bundle <span class="at">--strict</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> query kb.duckdb <span class="at">--search</span> revenue</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone <span class="at">--depth</span> 1 https://github.com/open-knowledge-format/open-knowledge-format.git</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
-<section id="in-python" class="level2">
-<h2 class="anchored" data-anchor-id="in-python">In Python</h2>
-<p>The library mirrors the CLI. <code>ingest()</code> returns an open DuckDB connection plus a summary; from there it’s plain DuckDB:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> okf</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>con, summary <span class="op">=</span> okf.ingest(<span class="st">"./store"</span>, db_path<span class="op">=</span><span class="st">"kb.duckdb"</span>)</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(summary)</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># {'n_files': 5, 'n_concepts': 3, 'n_conformant': 3, 'conformant': True,</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="co">#  'errors': 0, 'warnings': 1, 'links_total': 8, 'links_broken': 1}</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>con.execute(</span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"SELECT path, type, title FROM okf_concept WHERE NOT reserved"</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>).fetchall()</span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="co"># [('customers.md', 'BigQuery Table', 'Customers'),</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="co">#  ('metrics/revenue.md', 'Metric', 'Revenue'),</span></span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="co">#  ('orders.md', 'BigQuery Table', 'Orders')]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>OKF requires exactly one frontmatter field — <code>type</code>, a free string — and is emphatically permissive: missing recommended fields, unknown types, and broken links become <em>findings</em>, never rejections. The catalog records them in an <code>okf_validation</code> table.</p>
+<section id="validate" class="level2">
+<h2 class="anchored" data-anchor-id="validate">Validate</h2>
+<p>OKF’s conformance bar is deliberately low. A file with no frontmatter or no <code>type</code> is simply not a concept. Broken links, missing recommended fields and unknown types are findings, never rejections.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> validate open-knowledge-format/bundles/acme_retail</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; bundle: open-knowledge-format/bundles/acme_retail</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; conformant: True  (errors: 0, warnings: 0)</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   [info ] non_concept_target     attesters/index.md — reference resolves to a non-concept file: sql_equality.py</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   [info ] non_concept_target     computations/gross-margin-period.md — reference resolves to a non-concept file: /attesters/sql_equality.py</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   [info ] non_concept_target     computations/revenue-ytd.md — reference resolves to a non-concept file: /attesters/sql_equality.py</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The three <code>info</code> lines say that some concepts point at a Python file. That is a real file in the bundle, so the link is fine; it just is not a concept. <code>okf validate</code> exits non-zero on a non-conformant bundle, so it works as a CI check.</p>
 </section>
-<section id="semantic-search-no-vector-db" class="level2">
-<h2 class="anchored" data-anchor-id="semantic-search-no-vector-db">Semantic search, no vector DB</h2>
-<p>This is the part the other OKF tools don’t do. <code>embed()</code> chunks concept bodies and embeds them (default: a local <a href="https://ollama.com">Ollama</a> <code>nomic-embed-text</code> model — no API key, nothing leaves your machine), storing vectors in the catalog. The embedder is just a callable <code>texts -&gt; list[vector]</code>, so swapping in OpenAI is trivial.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> okf.rag <span class="im">as</span> rag</span>
+<section id="load-it-into-duckdb" class="level2">
+<h2 class="anchored" data-anchor-id="load-it-into-duckdb">Load it into DuckDB</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> ingest open-knowledge-format/bundles/acme_retail <span class="at">--db</span> kb.duckdb</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ingested open-knowledge-format/bundles/acme_retail -&gt; kb.duckdb</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   concepts=9 conformant=9 (True) errors=0 warnings=0 links=44 broken=0</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>From here it is plain DuckDB. No okf code is needed to read the catalog:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> duckdb</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>con, _ <span class="op">=</span> okf.ingest(<span class="st">"./store"</span>, db_path<span class="op">=</span><span class="st">"kb.duckdb"</span>)</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>rag.embed(con)                                   <span class="co"># chunk + embed</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> path, title, cid, score, text <span class="kw">in</span> rag.rag(con, <span class="st">"how is revenue computed?"</span>, k<span class="op">=</span><span class="dv">3</span>):</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"[</span><span class="sc">{</span>score<span class="sc">:.3f}</span><span class="ss">] </span><span class="sc">{</span>path<span class="sc">}</span><span class="ss"> — </span><span class="sc">{</span>title<span class="sc">}</span><span class="ss">"</span>)</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="co"># [0.709] metrics/revenue.md — Revenue</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="co"># [0.642] orders.md — Orders</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="co"># [0.478] customers.md — Customers</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Search is brute-force cosine via DuckDB’s native <code>list_cosine_similarity</code> — <strong>no vector-database extension required</strong>. For most knowledge bundles (hundreds to tens of thousands of chunks) that’s plenty; a DuckDB-vss HNSW index is a drop-in upgrade for larger corpora.</p>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>con <span class="op">=</span> duckdb.<span class="ex">connect</span>(<span class="st">"kb.duckdb"</span>)</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>con.sql(<span class="st">"SELECT okf_version, title, n_concepts, conformant FROM okf_bundle"</span>).fetchall()</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [('0.3', 'Acme Retail', 9, True)]</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>con.sql(<span class="st">"""</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="st">    SELECT type, count(*) AS n FROM okf_concept</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="st">    WHERE NOT reserved GROUP BY type ORDER BY n DESC, type</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="st">"""</span>).df()</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                 type  n</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;               Metric  3</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Attested Computation  2</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;               Policy  2</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;       BigQuery Table  1</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                Skill  1</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>type</code> is a free string, not an enum. The bundle’s author chose these five.</p>
 </section>
-<section id="the-reusable-pattern" class="level2">
-<h2 class="anchored" data-anchor-id="the-reusable-pattern">The reusable pattern</h2>
-<p>Strip away OKF and the takeaway is a <strong>portable RAG index over a folder of files</strong>: parse → load into DuckDB → embed → cosine-search, all in one self-contained <code>.duckdb</code> file with zero services to run. Because the catalog format is shared across the bindings, you can <strong>ingest in Python and query in R</strong> (or vice-versa) — same file, same tables.</p>
+<section id="the-graph-is-more-than-body-links" class="level2">
+<h2 class="anchored" data-anchor-id="the-graph-is-more-than-body-links">The graph is more than body links</h2>
+<p>A link in the markdown body is one kind of edge. Frontmatter fields that hold a path are edges too: a concept’s <code>sources</code>, a computation’s <code>executor</code> and <code>attester</code>, and <code>superseded_by</code> on a retired concept.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>con.sql(<span class="st">"""</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="st">    SELECT kind, target, count(*) AS n FROM okf_link</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="st">    GROUP BY ALL ORDER BY n DESC, kind</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="st">"""</span>).df()</span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;          kind  target  n</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;          body concept 30</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;        source concept  8</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;      attester    file  2</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;      executor concept  2</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;          body    file  1</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; superseded_by concept  1</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>con.sql(<span class="st">"SELECT src_path, dst_path FROM okf_link WHERE kind = 'superseded_by'"</span>).fetchall()</span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [('metrics/gross-margin-legacy.md', 'metrics/gross-margin.md')]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Those frontmatter edges matter for impact questions. If the revenue recognition policy changes, what depends on it?</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> okf</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>okf.impact(con, <span class="st">"policies/revenue-recognition.md"</span>)[<span class="st">"inbound"</span>]</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ['computations/gross-margin-period.md', 'computations/revenue-ytd.md', 'metrics/gross-margin.md', 'metrics/revenue.md', 'policies/index.md', 'tables/orders.md']</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Five of those six are <code>source</code> edges from frontmatter: both computations, both current metrics and the orders table. With body links alone, only the directory index would point at the policy.</p>
 </section>
-<section id="honest-scope" class="level2">
-<h2 class="anchored" data-anchor-id="honest-scope">Honest scope</h2>
-<p>OKF is brand new and may evolve, and the <em>validator</em> niche already has solid tools (Node, a pure-Rust crate). okf-ingest is for the next step: turning a bundle into a <strong>queryable, searchable catalog</strong> from Python or R. If you’re wiring OKF into a retrieval pipeline or an agent’s context, it should save you an afternoon.</p>
+<section id="trust-and-lifecycle" class="level2">
+<h2 class="anchored" data-anchor-id="trust-and-lifecycle">Trust and lifecycle</h2>
+<p>A concept can say who verified it, when, and whether it is still current. <code>okf trust</code> reads those fields into one line per file: status, trust tier, and the last verification.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> trust open-knowledge-format/bundles/acme_retail</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; attesters/index.md                             -           unverified       -</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; computations/gross-margin-period.md            stable      human-reviewed   2026-07-01T09:00:00Z</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; computations/index.md                          -           unverified       -</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; computations/revenue-ytd.md                    stable      human-reviewed   2026-07-01T09:00:00Z</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; index.md                                       -           unverified       -</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; log.md                                         -           unverified       -</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; metrics/gross-margin-legacy.md                 deprecated  human-reviewed   NOT-CURRENT 2024-01-15T10:00:00Z</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; metrics/gross-margin.md                        stable      human-reviewed   2026-07-01T09:00:00Z</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; metrics/index.md                               -           unverified       -</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; metrics/revenue.md                             stable      human-reviewed   2026-07-01T09:00:00Z</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; policies/index.md                              -           unverified       -</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; policies/margin-standard.md                    stable      human-reviewed   2026-06-15T09:00:00Z</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; policies/revenue-recognition.md                stable      human-reviewed   2026-06-15T09:00:00Z</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; skills/index.md                                -           unverified       -</span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; skills/run-on-bq.md                            stable      unverified       -</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; tables/index.md                                -           unverified       -</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; tables/orders.md                               stable      human-reviewed   2026-07-01T16:00:00Z</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>One metric is deprecated. An agent that retrieves it by keyword will happily use a definition the finance team retired. <code>current_only</code> drops concepts that are not current from a search:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> flag <span class="kw">in</span> (<span class="va">False</span>, <span class="va">True</span>):</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="st">"current_only ="</span>, flag)</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> path, type_, title <span class="kw">in</span> okf.search(con, <span class="st">"gross margin"</span>, current_only<span class="op">=</span>flag):</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> type_:                       <span class="co"># skip the directory index pages</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>            <span class="bu">print</span>(<span class="st">"  "</span>, path, <span class="st">"|"</span>, title)</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; current_only = False</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    metrics/gross-margin-legacy.md | Gross Margin (legacy, pre-FY2026)</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    metrics/gross-margin.md | Gross Margin</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    policies/margin-standard.md | Acme Retail — Cost Allocation &amp; Margin Standard (FY2026)</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; current_only = True</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    metrics/gross-margin.md | Gross Margin</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    policies/margin-standard.md | Acme Retail — Cost Allocation &amp; Margin Standard (FY2026)</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;    policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="context-for-a-model-without-embeddings" class="level2">
+<h2 class="anchored" data-anchor-id="context-for-a-model-without-embeddings">Context for a model, without embeddings</h2>
+<p>The format’s own idea of retrieval is not vector search. It is: read the index, then follow links. <code>okf.context()</code> does that. It seeds on the concepts whose text matches the question, follows their links outward, and packs whole concepts into a token budget as one markdown string.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>ctx <span class="op">=</span> okf.context(con, query<span class="op">=</span><span class="st">"how is revenue recognized"</span>, max_tokens<span class="op">=</span><span class="dv">1500</span>)</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(ctx[<span class="st">"est_tokens"</span>], <span class="st">"tokens"</span>)</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"included:"</span>, ctx[<span class="st">"included"</span>])</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="st">"omitted: "</span>, ctx[<span class="st">"omitted"</span>])</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1409 tokens</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; included: ['computations/revenue-ytd.md', 'policies/revenue-recognition.md', 'metrics/revenue.md']</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; omitted:  ['computations/gross-margin-period.md', 'metrics/gross-margin.md', 'tables/orders.md', 'policies/margin-standard.md', 'skills/run-on-bq.md', 'metrics/gross-margin-legacy.md']</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>ctx["text"]</code> is ready to paste into a prompt. It is deterministic: the same bundle and question give the same string, with no model involved. For a small, well-linked bundle this is often all the retrieval you need.</p>
+</section>
+<section id="semantic-search-no-vector-database" class="level2">
+<h2 class="anchored" data-anchor-id="semantic-search-no-vector-database">Semantic search, no vector database</h2>
+<p>For a large bundle, or questions that share no words with the answer, embed the concept bodies. <code>okf.embed()</code> chunks and embeds them and stores the vectors in the same catalog. The default embedder is a local <a href="https://ollama.com">Ollama</a> <code>nomic-embed-text</code>, so nothing leaves your machine, and any function from texts to vectors can replace it.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(okf.embed(con), <span class="st">"chunks embedded"</span>)</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> path, title, chunk, score, text <span class="kw">in</span> okf.rag_search(con, <span class="st">"how is revenue recognized?"</span>, k<span class="op">=</span><span class="dv">3</span>):</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"[</span><span class="sc">{</span>score<span class="sc">:.3f}</span><span class="ss">] </span><span class="sc">{</span>path<span class="sc">}</span><span class="ss">#</span><span class="sc">{</span>chunk<span class="sc">}</span><span class="ss">  </span><span class="sc">{</span>title<span class="sc">}</span><span class="ss">"</span>)</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 32 chunks embedded</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [0.729] policies/revenue-recognition.md#1  Acme Retail — Revenue Recognition Policy (FY2026)</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [0.713] policies/revenue-recognition.md#4  Acme Retail — Revenue Recognition Policy (FY2026)</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [0.712] metrics/revenue.md#1  Revenue</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The search is a brute-force cosine over a DuckDB list column. No vector extension is required, which is the right trade for bundles of hundreds to tens of thousands of chunks.</p>
+</section>
+<section id="straight-from-a-url" class="level2">
+<h2 class="anchored" data-anchor-id="straight-from-a-url">Straight from a URL</h2>
+<p>You do not need a clone. <code>okf ingest</code> takes a git URL or a tar/zip archive, fetches it to a temporary directory, and cleans up:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okf</span> ingest https://github.com/open-knowledge-format/open-knowledge-format.git <span class="dt">\</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">--subdir</span> bundles/crypto_bitcoin <span class="at">--db</span> btc.duckdb</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ingested https://github.com/open-knowledge-format/open-knowledge-format.git -&gt; btc.duckdb</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   concepts=9 conformant=9 (True) errors=0 warnings=0 links=39 broken=0</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="scope-honestly" class="level2">
+<h2 class="anchored" data-anchor-id="scope-honestly">Scope, honestly</h2>
 <ul>
-<li><strong>Repo:</strong> <a href="https://github.com/travisjakel/okf-ingest" class="uri">https://github.com/travisjakel/okf-ingest</a></li>
-<li><strong>OKF spec:</strong> <a href="https://github.com/GoogleCloudPlatform/knowledge-catalog" class="uri">https://github.com/GoogleCloudPlatform/knowledge-catalog</a></li>
+<li><strong>OKF is young.</strong> v0.3 made breaking changes to v0.2, and it may change again.</li>
+<li><strong>Validators are plentiful.</strong> If you only need a linter, there are several. okf-ingest is for the step after: a queryable catalog, the graph, lifecycle-aware retrieval, and the same result from Python and R.</li>
+<li><strong>Some features are mine, not OKF’s.</strong> <code>[[wikilinks]]</code>, a <code>.okfignore</code> file and a <code>.okfstatus</code> file are okf-ingest extensions. The spec says wikilinks are not links in OKF.</li>
+<li><strong>A catalog records where it was built.</strong> <code>okf_bundle.root</code> holds the path the bundle was read from. Check it before you publish a <code>.duckdb</code> file.</li>
 </ul>
-<p>Stars, issues, and PRs welcome.</p>
+<p>Links: <a href="https://github.com/travisjakel/okf-ingest">okf-ingest</a> · <a href="https://pypi.org/project/okf-ingest/">PyPI</a> · <a href="https://github.com/open-knowledge-format/open-knowledge-format">OKF spec</a>. Issues and pull requests are welcome.</p>
+<p><em>Run with okf-ingest 0.14.2 on Python 3.12.10, against the spec repository at commit <code>527e81a</code> (2026-11-18). Embeddings came from <code>nomic-embed-text</code> on a local server. The script that produced every output above is in this blog’s repository under <code>_runs/okf_py_intro.py</code>.</em></p>
 
 
 </section>
