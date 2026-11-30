@@ -1,11 +1,14 @@
 ---
 title: "Python posts"
-description: "Python-focused posts — the feed submitted to Planet Python."
+description: "Posts with Python code. This page's feed (python.xml) is the one given to Python-bloggers and Planet Python."
 listing:
-  contents: [posts/okf-python-rag/index.qmd]
+  contents: posts
+  include:
+    categories: "Python"
   sort: "date desc"
   type: default
+  fields: [date, title, description, categories, reading-time]
   feed:
     type: full
-    title: "okf-ingest — Python posts"
+    title: "Travis Jakel: Python posts"
 ---

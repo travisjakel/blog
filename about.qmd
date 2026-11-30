@@ -2,10 +2,20 @@
 title: "About"
 ---
 
-This blog covers the [Open Knowledge Format (OKF)](https://github.com/GoogleCloudPlatform/knowledge-catalog)
-and **[okf-ingest](https://github.com/travisjakel/okf-ingest)** — an open-source tool
-that reads, validates, and loads OKF bundles into a portable, semantically-searchable
-DuckDB catalog, from both R and Python.
+I'm Travis Jakel. I build data pipelines and research tools for quantitative
+finance, mostly in R with `data.table` and DuckDB, and in Python where that is the
+better fit.
 
-Written by Travis Jakel. Posts are syndicated on
-[R-bloggers](https://www.r-bloggers.com/) and [Planet Python](https://planetpython.org/).
+This blog is where the open-source side of that work gets written up. So far that means:
+
+- **[osqf-archive](https://github.com/travisjakel/osqf-archive)**: eighteen years of
+  osQF / R-in-finance conference talks turned into a searchable archive that ships as
+  one DuckDB file. An independent project, not affiliated with the conference.
+- **[okf-ingest](https://github.com/travisjakel/okf-ingest)**: reads, validates and
+  loads [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
+  bundles into a DuckDB catalog, from R and Python.
+
+Every post says which code I wrote, and the output shown in a post comes from running
+the code in it.
+
+Feeds: [all posts](index.xml), [R posts](r.xml), [Python posts](python.xml).

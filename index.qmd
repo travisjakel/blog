@@ -1,6 +1,6 @@
 ---
-title: "okf-ingest"
-subtitle: "The Open Knowledge Format, DuckDB, and knowledge tooling for R & Python."
+title: "Travis Jakel"
+subtitle: "R, Python and open tools for quantitative research."
 listing:
   contents: posts
   sort: "date desc"

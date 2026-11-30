@@ -1,11 +1,14 @@
 ---
 title: "R posts"
-description: "R-focused posts — the feed submitted to R-bloggers."
+description: "Posts with R code. This page's feed (r.xml) is the one given to R-bloggers."
 listing:
-  contents: [posts/okf-r-duckdb/index.qmd]
+  contents: posts
+  include:
+    categories: "R"
   sort: "date desc"
   type: default
+  fields: [date, title, description, categories, reading-time]
   feed:
     type: full
-    title: "okf-ingest — R posts"
+    title: "Travis Jakel: R posts"
 ---

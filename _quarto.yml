@@ -3,9 +3,9 @@ project:
   output-dir: _site
 
 website:
-  title: "okf-ingest"
-  description: "Notes on the Open Knowledge Format (OKF), DuckDB, and R/Python knowledge tooling."
-  site-url: "https://travisjakel.github.io/okf-blog"
+  title: "Travis Jakel"
+  description: "Notes on R, Python and open tools for quantitative research: DuckDB, retrieval over documents, and knowledge formats."
+  site-url: "https://travisjakel.github.io/blog"
   navbar:
     right:
       - text: Home
@@ -13,14 +13,15 @@ website:
       - text: About
         href: about.qmd
       - icon: github
-        href: https://github.com/travisjakel/okf-ingest
+        href: https://github.com/travisjakel
   page-footer:
     left: |
       © 2026 Travis S. Jakel · Posts licensed
       [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
     center: |
-      Posts are syndicated on [R-bloggers](https://www.r-bloggers.com/) and
-      [Planet Python](https://planetpython.org/).
+      Elsewhere: [R-bloggers](https://www.r-bloggers.com/) ·
+      [Python-bloggers](https://python-bloggers.com/) ·
+      [Planet Python](https://planetpython.org/)
 
 format:
   html:

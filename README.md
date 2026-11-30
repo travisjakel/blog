@@ -1,38 +1,34 @@
-# okf-ingest blog
+# blog
 
-📖 **Read it live → <https://travisjakel.github.io/okf-blog/>**
+Source of <https://travisjakel.github.io/blog/>. Readers should go to the live site.
 
-*(This repo is just the blog's source. Send readers to the live site above — not here.)*
-
-A minimal [Quarto](https://quarto.org) blog that hosts the okf-ingest write-ups and
-provides the **full-content RSS feed** required by R-bloggers and Planet Python.
-
-## Build & publish
+A [Quarto](https://quarto.org) website. Pushing to `main` runs
+`.github/workflows/publish.yml`, which renders the site and deploys it to the
+`gh-pages` branch.
 
 ```bash
-quarto preview                     # local preview at http://localhost:port
-quarto publish gh-pages            # one-time manual publish, or just push (CI does it)
+quarto preview      # local preview
+quarto render       # build into _site/
 ```
 
-Pushing to `main` triggers `.github/workflows/publish.yml`, which renders and deploys
-to the `gh-pages` branch. Enable Pages → "Deploy from branch: gh-pages" in repo settings.
+## Feeds
 
-## Feed (the important part)
+Three full-content RSS feeds:
 
-The home page (`index.qmd`) declares `feed: { type: full }`, so `index.xml` carries the
-**full post body** — R-bloggers requires full content, not summaries. After the site is
-live, validate the feed at <https://validator.w3.org/feed/> then submit:
+| feed | contents | used by |
+|---|---|---|
+| `index.xml` | every post | readers |
+| `r.xml` | posts with the category `R` | R-bloggers |
+| `python.xml` | posts with the category `Python` | Python-bloggers, Planet Python |
 
-- **R-bloggers** — submit the feed URL at <https://www.r-bloggers.com/add-your-blog/>.
-  (The footer links back to r-bloggers.com, which they require.)
-- **Planet Python** — submit the feed via the Planet Python listing process.
+A post joins a feed through its `categories:` front matter, so give every R post the
+category `R` and every Python post the category `Python`.
 
-If you later mix many non-R posts, create an R-only listing page and submit *its* feed
-(`<page>.xml`) to R-bloggers instead of the site-wide one.
+## Posts
 
-## ⚠️ Before publishing the posts
-
-The posts' install lines only work once the packages are live:
-
-- R: install the R-universe GitHub App so `install.packages("okf", repos = "https://travisjakel.r-universe.dev")` resolves.
-- Python: `cd ../okf-ingest/py && python -m twine upload dist/*` so `pip install okf-ingest` resolves.
+- Code blocks are not executed at render time (`freeze: true` in
+  `posts/_metadata.yml`). The output shown in a post is pasted from a real run.
+- The scripts that produce those outputs live in `_runs/`. Quarto does not render
+  folders that start with an underscore.
+- Images are saved as files next to the post. No base64 images: the aggregators
+  reject them.
