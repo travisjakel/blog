@@ -5,16 +5,16 @@
       xmlns:dc="http://purl.org/dc/elements/1.1/" 
       version="2.0">
 <channel>
-<title>okf-ingest — R posts</title>
-<link>https://travisjakel.github.io/okf-blog/r.html</link>
-<atom:link href="https://travisjakel.github.io/okf-blog/r.xml" rel="self" type="application/rss+xml"/>
-<description>R-focused posts — the feed submitted to R-bloggers.</description>
-<generator>quarto-1.10.19</generator>
+<title>Travis Jakel: R posts</title>
+<link>https://travisjakel.github.io/blog/r.html</link>
+<atom:link href="https://travisjakel.github.io/blog/r.xml" rel="self" type="application/rss+xml"/>
+<description>Posts with R code. This page&#39;s feed (r.xml) is the one given to R-bloggers.</description>
+<generator>quarto-1.11.9</generator>
 <lastBuildDate>Mon, 22 Jun 2026 00:00:00 GMT</lastBuildDate>
 <item>
   <title>Querying Google’s Open Knowledge Format from R</title>
   <dc:creator>Travis Jakel</dc:creator>
-  <link>https://travisjakel.github.io/okf-blog/posts/okf-r-duckdb/</link>
+  <link>https://travisjakel.github.io/blog/posts/okf-r-duckdb/</link>
   <description><![CDATA[ 
 
 
@@ -299,7 +299,7 @@ font-style: inherit;">"bitcoin.duckdb"</span></span>
   <category>DuckDB</category>
   <category>RAG</category>
   <category>knowledge</category>
-  <guid>https://travisjakel.github.io/okf-blog/posts/okf-r-duckdb/</guid>
+  <guid>https://travisjakel.github.io/blog/posts/okf-r-duckdb/</guid>
   <pubDate>Mon, 22 Jun 2026 00:00:00 GMT</pubDate>
 </item>
 </channel>

@@ -5,16 +5,16 @@
       xmlns:dc="http://purl.org/dc/elements/1.1/" 
       version="2.0">
 <channel>
-<title>okf-ingest</title>
-<link>https://travisjakel.github.io/okf-blog/</link>
-<atom:link href="https://travisjakel.github.io/okf-blog/index.xml" rel="self" type="application/rss+xml"/>
-<description>Notes on the Open Knowledge Format (OKF), DuckDB, and R/Python knowledge tooling.</description>
-<generator>quarto-1.10.19</generator>
+<title>Travis Jakel</title>
+<link>https://travisjakel.github.io/blog/</link>
+<atom:link href="https://travisjakel.github.io/blog/index.xml" rel="self" type="application/rss+xml"/>
+<description>Notes on R, Python and open tools for quantitative research: DuckDB, retrieval over documents, and knowledge formats.</description>
+<generator>quarto-1.11.9</generator>
 <lastBuildDate>Mon, 22 Jun 2026 00:00:00 GMT</lastBuildDate>
 <item>
   <title>Make any OKF knowledge bundle searchable: DuckDB + embeddings in Python</title>
   <dc:creator>Travis Jakel</dc:creator>
-  <link>https://travisjakel.github.io/okf-blog/posts/okf-python-rag/</link>
+  <link>https://travisjakel.github.io/blog/posts/okf-python-rag/</link>
   <description><![CDATA[ 
 
 
@@ -192,13 +192,13 @@ font-style: inherit;"># [0.478] customers.md — Customers</span></span></code><
   <category>RAG</category>
   <category>LLM</category>
   <category>agents</category>
-  <guid>https://travisjakel.github.io/okf-blog/posts/okf-python-rag/</guid>
+  <guid>https://travisjakel.github.io/blog/posts/okf-python-rag/</guid>
   <pubDate>Mon, 22 Jun 2026 00:00:00 GMT</pubDate>
 </item>
 <item>
   <title>Querying Google’s Open Knowledge Format from R</title>
   <dc:creator>Travis Jakel</dc:creator>
-  <link>https://travisjakel.github.io/okf-blog/posts/okf-r-duckdb/</link>
+  <link>https://travisjakel.github.io/blog/posts/okf-r-duckdb/</link>
   <description><![CDATA[ 
 
 
@@ -483,7 +483,7 @@ font-style: inherit;">"bitcoin.duckdb"</span></span>
   <category>DuckDB</category>
   <category>RAG</category>
   <category>knowledge</category>
-  <guid>https://travisjakel.github.io/okf-blog/posts/okf-r-duckdb/</guid>
+  <guid>https://travisjakel.github.io/blog/posts/okf-r-duckdb/</guid>
   <pubDate>Mon, 22 Jun 2026 00:00:00 GMT</pubDate>
 </item>
 </channel>

@@ -5,16 +5,16 @@
       xmlns:dc="http://purl.org/dc/elements/1.1/" 
       version="2.0">
 <channel>
-<title>okf-ingest — Python posts</title>
-<link>https://travisjakel.github.io/okf-blog/python.html</link>
-<atom:link href="https://travisjakel.github.io/okf-blog/python.xml" rel="self" type="application/rss+xml"/>
-<description>Python-focused posts — the feed submitted to Planet Python.</description>
-<generator>quarto-1.10.19</generator>
+<title>Travis Jakel: Python posts</title>
+<link>https://travisjakel.github.io/blog/python.html</link>
+<atom:link href="https://travisjakel.github.io/blog/python.xml" rel="self" type="application/rss+xml"/>
+<description>Posts with Python code. This page&#39;s feed (python.xml) is the one given to Python-bloggers and Planet Python.</description>
+<generator>quarto-1.11.9</generator>
 <lastBuildDate>Mon, 22 Jun 2026 00:00:00 GMT</lastBuildDate>
 <item>
   <title>Make any OKF knowledge bundle searchable: DuckDB + embeddings in Python</title>
   <dc:creator>Travis Jakel</dc:creator>
-  <link>https://travisjakel.github.io/okf-blog/posts/okf-python-rag/</link>
+  <link>https://travisjakel.github.io/blog/posts/okf-python-rag/</link>
   <description><![CDATA[ 
 
 
@@ -192,7 +192,7 @@ font-style: inherit;"># [0.478] customers.md — Customers</span></span></code><
   <category>RAG</category>
   <category>LLM</category>
   <category>agents</category>
-  <guid>https://travisjakel.github.io/okf-blog/posts/okf-python-rag/</guid>
+  <guid>https://travisjakel.github.io/blog/posts/okf-python-rag/</guid>
   <pubDate>Mon, 22 Jun 2026 00:00:00 GMT</pubDate>
 </item>
 </channel>

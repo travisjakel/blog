@@ -1,1 +1,1 @@
-Sitemap: https://travisjakel.github.io/okf-blog/sitemap.xml
+Sitemap: https://travisjakel.github.io/blog/sitemap.xml
