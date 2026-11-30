@@ -32,7 +32,7 @@ pd.set_option("display.width", 120)
 pd.set_option("display.max_columns", 20)
 pd.set_option("display.max_colwidth", 56)
 
-URL = "https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb"
+URL = "https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb"
 cache = os.environ.get("OSQF_DB_CACHE", "")
 if cache:
     shutil.copyfile(cache, "notes.duckdb")
@@ -68,7 +68,7 @@ BM25 = """
     SELECT slug, section, chunk_id, score
     FROM (SELECT slug, section, chunk_id,
                  fts_main_chunks.match_bm25(chunk_id, $q) AS score
-          FROM chunks WHERE section <> 'Source')
+          FROM chunks)
     WHERE score IS NOT NULL
 """
 
@@ -158,7 +158,7 @@ ax.set_xticks(range(2009, 2026, 2))
 ax.legend(frameon=False)
 for side in ("top", "right"):
     ax.spines[side].set_visible(False)
-fig.text(0.01, 0.01, "Source: osqf-archive v0.1 notes.duckdb. Nothing archived for 2020 and 2021.",
+fig.text(0.01, 0.01, "Source: osqf-archive v0.2 notes.duckdb. Nothing archived for 2020 and 2021.",
          fontsize=8, color="#555555")
 fig.tight_layout(rect=(0, 0.04, 1, 1))
 fig.savefig(os.path.join(png_dir, "osqf-archive-by-year.png"), facecolor="white")
