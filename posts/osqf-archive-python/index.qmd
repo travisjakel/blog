@@ -1,0 +1,279 @@
+---
+title: "A conference archive as one DuckDB file: keyword search, embeddings and a talk graph from Python"
+description: >
+  626 quantitative-finance conference talks packed into a single DuckDB database.
+  BM25 search, nearest neighbours on stored embeddings, and a measured comparison
+  of two ways to find related talks, all in SQL from Python with no vector
+  database and no model.
+date: "2026-11-30"
+categories: [Python, DuckDB, retrieval, embeddings, finance]
+image: osqf-archive-by-year.png
+code-overflow: scroll
+draft: true
+---
+
+A retrieval stack usually means a document store, a search engine and a vector
+database. For a corpus of a few thousand passages that is a lot of machinery. This post
+works through the alternative: one DuckDB file that holds the documents, a BM25 index,
+the embeddings and a precomputed graph, queried from Python with `duckdb` and `pandas`.
+
+The corpus is real. [**osqf-archive**](https://github.com/travisjakel/osqf-archive) is
+a project of mine that indexes the osQF / R-in-Finance conference, 2009 to 2025: every
+posted slide deck read by a local language model into a structured note. The talks are
+about R, but the file is just DuckDB, and the Python side is the interesting one for
+retrieval work.
+
+Two disclosures. I wrote the project. And it is independent and unofficial: it is not
+affiliated with or endorsed by the osQF conference, its committee, or the University of
+Illinois Chicago.
+
+## Get the file
+
+About 51 MB, pinned to the v0.1 release so the outputs below stay reproducible.
+
+```bash
+pip install duckdb pandas matplotlib
+curl -L -o notes.duckdb \
+  https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb
+```
+
+```python
+import duckdb
+import pandas as pd
+
+con = duckdb.connect("notes.duckdb", read_only=True)
+con.execute("INSTALL fts; LOAD fts;")   # DuckDB's full-text extension
+
+con.sql("""
+    SELECT table_name FROM duckdb_tables()
+    WHERE schema_name = 'main' ORDER BY table_name
+""").df()["table_name"].tolist()
+#> ['about_info', 'chunks', 'experts', 'notes', 'paper_chunks', 'paper_links',
+#>  'related_talks', 'talk_tags', 'talks']
+```
+
+## What is in it
+
+```python
+con.sql("""
+    SELECT count(*)                                            AS agenda_rows,
+           count(*) FILTER (slug IN (FROM notes SELECT slug))  AS with_note,
+           min(year) AS first_year, max(year) AS last_year,
+           count(DISTINCT year)                                AS conferences
+    FROM talks
+""").df()
+#>  agenda_rows  with_note  first_year  last_year  conferences
+#>          835        626        2009       2025           15
+```
+
+`talks` is the agenda. `notes` has one markdown note for each talk with a readable
+deck. `chunks` is the notes cut by section, and each chunk carries a 768-dimension
+embedding from `nomic-embed-text`:
+
+```python
+con.sql("""
+    SELECT section, count(*) AS chunks, round(avg(length(text))) AS avg_chars
+    FROM chunks GROUP BY section HAVING count(*) > 1 ORDER BY chunks DESC, section
+""").df()
+#>          section  chunks  avg_chars
+#>     Applications     462       83.0
+#>          Methods     462      127.0
+#>         See also     462      237.0
+#>           Source     462      260.0
+#>     Key findings     461      570.0
+#> References cited     461      113.0
+#>           Topics     457      123.0
+#>    Datasets used     454       71.0
+#>     Code & tools     428       75.0
+```
+
+The chunks are short and uniform because the notes follow a fixed template. That
+matters later: an embedding of a 120-character bullet list behaves differently from an
+embedding of a page of prose.
+
+![Agenda rows and talks with a note, by conference year. Nothing is archived for 2020 and 2021.](osqf-archive-by-year.png)
+
+## Layer 1: BM25, no model
+
+The file ships with a persisted full-text index over `chunks`, so keyword search needs
+nothing but the `fts` extension. Score every chunk, keep each talk's best one, join the
+agenda:
+
+```python
+BM25 = """
+    SELECT slug, section, chunk_id, score
+    FROM (SELECT slug, section, chunk_id,
+                 fts_main_chunks.match_bm25(chunk_id, $q) AS score
+          FROM chunks WHERE section <> 'Source')
+    WHERE score IS NOT NULL
+"""
+
+def keyword_search(q, k=5):
+    return con.execute(f"""
+        WITH hits AS ({BM25})
+        SELECT t.year, t.speaker, left(t.title, 50) AS title, round(max(h.score), 2) AS bm25
+        FROM hits h JOIN talks t USING (slug)
+        GROUP BY ALL ORDER BY bm25 DESC LIMIT $k
+    """, {"q": q, "k": k}).df()
+
+keyword_search("covariance shrinkage")
+#>  year         speaker                                              title  bm25
+#>  2014  Michael Kapler Average Correlation and Adaptive Shrinkage Estimat  5.45
+#>  2019 Vincent Fuentes Large scale portfolio optimization: which sigma wo  4.77
+#>  2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of  4.77
+#>  2018      Kris Boudt The Minimum Regularized Covariance Determinant Est  4.54
+#>  2013   Giles Heywood  Covariance forecasting for portfolio optimisation  4.14
+```
+
+Five talks on estimating covariance matrices, from five different years. For a corpus
+this size, BM25 over well-structured notes is a strong baseline, and it costs nothing
+to serve.
+
+## Layer 2: nearest neighbours on stored embeddings
+
+Embedding a new query needs the embedding model. Comparing two things already in the
+file does not: DuckDB's `array_cosine_similarity` works directly on the fixed-size
+array column. Here is "more like this talk", comparing Topics sections only so that
+like is compared with like:
+
+```python
+NEIGHBOURS = """
+    SELECT a.slug, b.slug AS other,
+           array_cosine_similarity(a.embedding, b.embedding) AS cosine,
+           row_number() OVER (PARTITION BY a.slug ORDER BY
+               array_cosine_similarity(a.embedding, b.embedding) DESC) AS r
+    FROM chunks a JOIN chunks b
+      ON a.section = 'Topics' AND b.section = 'Topics' AND a.slug <> b.slug
+"""
+
+def more_like(slug, k=5):
+    return con.execute(f"""
+        WITH n AS ({NEIGHBOURS})
+        SELECT t.year, t.speaker, left(t.title, 50) AS title, round(n.cosine, 3) AS cosine
+        FROM n JOIN talks t ON t.slug = n.other
+        WHERE n.slug = $slug AND n.r <= $k ORDER BY n.r
+    """, {"slug": slug, "k": k}).df()
+
+more_like("2014__michael_kapler")   # "Average Correlation and Adaptive Shrinkage Estimators"
+#>  year           speaker                                              title  cosine
+#>  2014      Mark Bennett Data Mining with Markowitz Portfolio Optimization    0.828
+#>  2011           Gramacy Shrinkage Regression for Multivariate Inference wi   0.822
+#>  2015       Ilya Kipnis Flexible Asset Allocation With Stepwise Correlatio   0.802
+#>  2018 R. Douglas Martin Tutorial on Robust Statistics in Quantitative Fina   0.796
+#>  2013     Giles Heywood  Covariance forecasting for portfolio optimisation   0.795
+```
+
+That is an exact scan, and on my machine it returns in about 10 milliseconds. The file
+also holds an HNSW index for the `vss` extension, but at this size you do not need it.
+An approximate index earns its keep at millions of vectors, not thousands.
+
+One thing I tried and dropped: using the best keyword hit's embedding as a stand-in
+query vector and fusing the two rankings. On this corpus it ranked worse than BM25
+alone. The top chunk for "covariance shrinkage" is a Methods bullet list, and its
+nearest neighbours were talks with similar-looking method lists on unrelated subjects.
+Short templated chunks make poor pseudo-queries.
+
+## Layer 3: a graph, and how much it agrees with the vectors
+
+`related_talks` is a third signal, precomputed from a graph that links talks to their
+topics, tags and speakers and ranked with Personalized PageRank. The useful question is
+whether it tells you anything the embeddings do not. That can be measured in one query:
+of each talk's top five graph recommendations, how many are also among its ten nearest
+neighbours by embedding?
+
+```python
+con.execute(f"""
+    WITH n AS ({NEIGHBOURS}),
+    vec AS (SELECT slug, other FROM n WHERE r <= 10),
+    graph AS (SELECT slug, related_slug AS other FROM related_talks WHERE rank <= 5),
+    per_talk AS (
+        SELECT g.slug, count(*) AS graph_picks, count(v.other) AS also_in_vector_top10
+        FROM graph g LEFT JOIN vec v ON v.slug = g.slug AND v.other = g.other
+        WHERE g.slug IN (SELECT slug FROM vec)
+        GROUP BY g.slug
+    )
+    SELECT count(*) AS talks, sum(graph_picks) AS graph_picks,
+           sum(also_in_vector_top10) AS also_in_vector_top10,
+           round(sum(also_in_vector_top10) / sum(graph_picks), 3) AS share
+    FROM per_talk
+""").df()
+#>  talks  graph_picks  also_in_vector_top10  share
+#>    320        939.0                 232.0  0.247
+```
+
+About a quarter. Three of every four talks the graph recommends are outside the
+embedding's top ten, so the two layers are mostly finding different things. Whether the
+graph's picks are *better* is a separate question that needs relevance judgments, and
+this query does not answer it.
+
+It does have a visible bias. Count how often each talk is recommended:
+
+```python
+con.sql("""
+    SELECT t.year, t.speaker, left(t.title, 52) AS title, count(*) AS recommended_from
+    FROM related_talks r JOIN talks t ON t.slug = r.related_slug
+    GROUP BY ALL ORDER BY recommended_from DESC, t.year LIMIT 8
+""").df()
+#>  year         speaker                                                title  recommended_from
+#>  2016   Majeed Simaan            The Implicit Value of Tracking the Market                23
+#>  2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of V                22
+#>  2015      Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen t                21
+#>  2022 Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Tr                19
+#>  2014    Ross Bennett Complex Portfolio Optimization with PortfolioAnalyti                18
+#>  2015    Ross Bennett PortfolioAnalyticsAdvanced Moment Estimation & Optim                18
+#>  2014    John Burkett Portfolio OptimizationUtility, Computaton, Equities                 17
+#>  2019  Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher                 17
+```
+
+All eight carry the tag `portfolio_optimization`, which is the largest tag in the file
+(19 talks; the next largest has 6). The graph sends many starting points to the same
+hub. A graph layer is only as even as its tags.
+
+## The chart
+
+```python
+import matplotlib.pyplot as plt
+
+per_year = con.sql("""
+    SELECT year, count(*) AS agenda_rows,
+           count(*) FILTER (slug IN (FROM notes SELECT slug)) AS with_note
+    FROM talks GROUP BY year ORDER BY year
+""").df()
+
+fig, ax = plt.subplots(figsize=(8, 4.2), dpi=120)
+ax.bar(per_year["year"], per_year["agenda_rows"], color="#c9d6e2", width=0.75, label="agenda rows")
+ax.bar(per_year["year"], per_year["with_note"], color="#2f6f9f", width=0.75, label="talks with a note")
+ax.set_title("The archive by conference year", loc="left")
+ax.set_ylabel("count")
+ax.set_xticks(range(2009, 2026, 2))
+ax.legend(frameon=False)
+fig.savefig("osqf-archive-by-year.png", facecolor="white")
+```
+
+## What to take from it
+
+- **One file was enough.** Documents, BM25, embeddings and a graph table live in a
+  51 MB DuckDB database that any language with a DuckDB client can open. Nothing has to
+  be running.
+- **Exact vector search is fine at this scale.** One talk's neighbours take about 10
+  milliseconds, and the all-pairs comparison in the overlap query took about three
+  seconds.
+- **Check that a second retrieval layer adds something.** The overlap query above is a
+  cheap test to run before paying for the layer.
+- **The notes are machine-written.** A 14-billion-parameter open-weight model filled a
+  fixed template from each deck. Every key finding must carry a quote from the deck,
+  and about 69% of those quotes validate against the extracted text. Use a note to find
+  a deck, then read the deck.
+- **The talks belong to their speakers.** The file holds derived notes and links, not
+  slides. If you use what a talk says, cite the speaker and the talk.
+
+Text is also not the whole story for slide decks, which are full of charts and tables.
+The project's
+[decision matrix](https://github.com/travisjakel/osqf-archive/blob/main/docs/decision_matrix.md)
+and [paper](https://github.com/travisjakel/osqf-archive/blob/main/docs/paper.pdf)
+measure when plain text, OCR or page images are the right layer. The repository also
+has an MCP server over this same file, with setup steps in
+[`osqf_mcp/CLIENT_SETUP.md`](https://github.com/travisjakel/osqf-archive/blob/main/osqf_mcp/CLIENT_SETUP.md).
+
+*Run with Python 3.12.10, duckdb 2.0.1, pandas 3.1.2 and matplotlib 3.11.2. The script
+that produced every output above is in this blog's repository under `_runs/osqf_py.py`.*

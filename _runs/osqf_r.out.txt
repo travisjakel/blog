@@ -1,0 +1,150 @@
+
+#### setup ####
+source: https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb 
+bytes: 51130368 
+[1] "about_info"    "chunks"        "experts"       "notes"         "paper_chunks"  "paper_links"  
+[7] "related_talks" "talk_tags"     "talks"        
+
+#### about ####
+                key      value
+1:          version       v0.1
+2:            built 2026-07-10
+3: n_talks_manifest        835
+4:          n_notes        626
+5:         n_chunks       4111
+
+#### talks ####
+Key: <year>
+    year agenda_rows with_note
+ 1: 2009          16        16
+ 2: 2010          38        30
+ 3: 2011          48        37
+ 4: 2012          60        45
+ 5: 2013          60        44
+ 6: 2014          62        45
+ 7: 2015          67        49
+ 8: 2016          74        56
+ 9: 2017          75        57
+10: 2018          77        59
+11: 2019          80        62
+12: 2022          48        30
+13: 2023          58        40
+14: 2024          31        24
+15: 2025          41        32
+   agenda_rows with_note
+1:         835       626
+
+#### speakers ####
+              speaker talks first last
+ 1: Dirk Eddelbuettel    12  2009 2019
+ 2:       Ilya Kipnis     9  2015 2025
+ 3:        Kris Boudt     9  2013 2025
+ 4:      Thomas Harte     8  2013 2025
+ 5:      Michael Kane     7  2014 2025
+ 6:    Bernhard Pfaff     6  2013 2018
+ 7:       Bryan Lewis     6  2013 2018
+ 8:       David Ardia     6  2013 2022
+ 9:   Kyle Balkissoon     6  2015 2025
+10:     Majeed Simaan     6  2015 2023
+11:      Mark Bennett     6  2014 2025
+12:    Michael Kapler     6  2013 2019
+
+#### search ####
+   year          speaker                                                title      section score
+1: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.56
+2: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  5.42
+3: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin     See also  5.19
+4: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  5.16
+5: 2009    Yohan Chalabi              Econometrics and Practice: Mind the Gap       Topics  5.16
+   year           speaker                                                title       section score
+1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  5.44
+2: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.78
+3: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.68
+4: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  3.25
+5: 2018         Xiao Qiao           Correlated Idiosyncratic Volatility Shocks       Methods  2.76
+
+#### note ####
+## Methods
+- matrix exponential for transition probability estimation
+- Black-Scholes formula for equity/debt pricing
+- FFT-based portfolio loss distribution computation
+- generalized linear mixed models (GLMM) for default data calibration
+ 
+
+#### trend ####
+Key: <year>
+    year bayesian garch high frequency machine learning
+ 1: 2009        5     2              0                0
+ 2: 2010        0     2              0                0
+ 3: 2011        1     0              2                1
+ 4: 2012        2     0              3                0
+ 5: 2013        5     2              2                0
+ 6: 2014        4     2              4                1
+ 7: 2015        0     1              3                2
+ 8: 2016        2     1              5                4
+ 9: 2017        5     6              3                6
+10: 2018        2     3              2                6
+11: 2019        5     5              3                4
+12: 2022        0     0              0                5
+13: 2023        3     0              0                6
+14: 2024        2     0              1                2
+15: 2025        2     0              1                4
+               term talks_matching
+1:            garch             24
+2:         bayesian             38
+3: machine learning             41
+4:   high frequency             29
+Warning message:
+package 'ggplot2' was built under R version 4.5.2 
+Warning message:
+package 'ggplot2' was built under R version 4.5.2
+wrote osqf-archive-r/osqf-terms-by-year.png 
+
+#### related ####
+   year         speaker                                               title
+1: 2009 Diethelm Wuertz Portfolio Analysis and Optimization with R/Rmetrics
+    rank year           speaker                                                        title lift
+ 1:    1 2015     Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of Volatilit 5.89
+ 2:    2 2015      Ross Bennett  PortfolioAnalyticsAdvanced Moment Estimation & Optimization 5.75
+ 3:    3 2014      Ross Bennett       Complex Portfolio Optimization with PortfolioAnalytics 5.75
+ 4:    4 2014      John Burkett Portfolio OptimizationUtility, Computaton, Equities Applicat 5.67
+ 5:    5 2015        Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen to good q 5.55
+ 6:    6 2022   Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Trading St 5.44
+ 7:    7 2019    Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher moment g 5.40
+ 8:    8 2010             Boudt Portfolio Optimization with Conditional Value-at-Risk Budget 5.15
+ 9:    9 2016     Majeed Simaan                    The Implicit Value of Tracking the Market 5.05
+10:   10 2013 Ronald Hochreiter                   Financial Portfolio Optimization with (O)R 4.95
+
+#### experts ####
+    rank           speaker n_talks score
+ 1:    1      Ross Bennett       2 38.86
+ 2:    2     Majeed Simaan       2 36.98
+ 3:    3      John Burkett       2 34.07
+ 4:    4        Steven Pav       1 18.78
+ 5:    5   Jerzy Pawlowski       1 18.39
+ 6:    6    Dries Cornilly       1 18.26
+ 7:    7             Boudt       1 17.42
+ 8:    8 Ronald Hochreiter       1 16.73
+ 9:    9        Laura Vana       1 16.73
+10:   10   Pedro Alexander       1 16.73
+   entities rows
+1:      232  395
+
+#### similar ####
+   year    speaker                                                                   title
+1: 2013 Kris Boudt Regime Switches in Volatility and Correlation of Financial Institutions
+   year       speaker                                                   title cosine
+1: 2017   David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.885
+2: 2009 Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.843
+3: 2012 Rob McCulloch                          Cholesky Stochastic Volatility  0.806
+4: 2014    Eric Zivot                   Modeling Financial Time Series with R  0.804
+5: 2017 Keven Bluteau Forecasting Performance of Markov-Switching GARCH Model  0.796
+
+#### papers ####
+    kind links talks
+1:   doi    48    14
+2:  ssrn    27    21
+3: arxiv    15     8
+
+#### done ####
+R 4.5.0 | duckdb 1.3.2 | data.table 1.17.6 

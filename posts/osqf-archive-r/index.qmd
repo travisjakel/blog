@@ -1,0 +1,339 @@
+---
+title: "Eighteen years of R/Finance talks in one DuckDB file"
+description: >
+  The osQF / R-in-Finance conference archive, 2009 to 2025, as a single DuckDB
+  database you can query from R: full-text search, related talks, and a look at
+  what the conference talked about each year. No model and no server needed.
+date: "2026-11-30"
+categories: [R, DuckDB, finance, data.table, retrieval]
+image: osqf-terms-by-year.png
+code-overflow: scroll
+draft: true
+---
+
+The R/Finance conference in Chicago, now osQF, has put its slide decks online since
+2009. That is a remarkable public record of how quantitative finance gets done in R,
+and it is hard to use: hundreds of PDFs and PowerPoint files, one agenda page per year.
+If you half remember a talk about GARCH estimates changing with the optimizer, you are
+left clicking through agendas.
+
+I built [**osqf-archive**](https://github.com/travisjakel/osqf-archive) to fix that for
+myself, and released it. It reads every deck, writes a structured note per talk, and
+packs the notes, a full-text index, embeddings and a talk graph into one DuckDB file.
+This post shows what you can do with that file from R, using nothing but `DBI`,
+`duckdb` and `data.table`.
+
+Two disclosures. I wrote the project. And it is independent and unofficial: it is not
+affiliated with or endorsed by the osQF conference, its committee, or the University of
+Illinois Chicago.
+
+## Get the file
+
+The database is a release asset, about 51 MB. The link below is pinned to the v0.1
+release, so the outputs in this post stay reproducible.
+
+```r
+library(DBI)
+library(duckdb)
+library(data.table)
+
+url <- "https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb"
+download.file(url, "notes.duckdb", mode = "wb")
+
+con <- dbConnect(duckdb("notes.duckdb", read_only = TRUE))
+dbExecute(con, "INSTALL fts; LOAD fts;")   # DuckDB's full-text extension
+
+dbGetQuery(con, "SELECT table_name FROM duckdb_tables()
+                 WHERE schema_name = 'main' ORDER BY table_name")$table_name
+#> [1] "about_info"    "chunks"        "experts"       "notes"         "paper_chunks"  "paper_links"
+#> [7] "related_talks" "talk_tags"     "talks"
+```
+
+Nine tables. `talks` is the agenda, one row per entry. `notes` holds one markdown note
+per talk that had a readable deck. `chunks` is those notes cut by section, each with a
+768-dimension embedding. `related_talks` and `experts` are precomputed from a graph of
+talks, topics and speakers.
+
+## What is in it
+
+```r
+talks <- as.data.table(dbGetQuery(con, "SELECT * FROM talks"))
+noted <- dbGetQuery(con, "SELECT slug FROM notes")$slug
+talks[, has_note := slug %in% noted]
+
+talks[, .(agenda_rows = .N, with_note = sum(has_note)), keyby = year]
+#>     year agenda_rows with_note
+#>  1: 2009          16        16
+#>  2: 2010          38        30
+#>  3: 2011          48        37
+#>  4: 2012          60        45
+#>  5: 2013          60        44
+#>  6: 2014          62        45
+#>  7: 2015          67        49
+#>  8: 2016          74        56
+#>  9: 2017          75        57
+#> 10: 2018          77        59
+#> 11: 2019          80        62
+#> 12: 2022          48        30
+#> 13: 2023          58        40
+#> 14: 2024          31        24
+#> 15: 2025          41        32
+```
+
+835 agenda rows and 626 notes across fifteen conferences. Rows without a note are
+panels, breaks, and talks whose slides were never posted. There is nothing for 2020 and
+2021 in the archive.
+
+Who keeps coming back?
+
+```r
+talks[has_note == TRUE & nzchar(speaker),
+      .(talks = .N, first = min(year), last = max(year)),
+      by = speaker][order(-talks, speaker)][1:12]
+#>               speaker talks first last
+#>  1: Dirk Eddelbuettel    12  2009 2019
+#>  2:       Ilya Kipnis     9  2015 2025
+#>  3:        Kris Boudt     9  2013 2025
+#>  4:      Thomas Harte     8  2013 2025
+#>  5:      Michael Kane     7  2014 2025
+#>  6:    Bernhard Pfaff     6  2013 2018
+#>  7:       Bryan Lewis     6  2013 2018
+#>  8:       David Ardia     6  2013 2022
+#>  9:   Kyle Balkissoon     6  2015 2025
+#> 10:     Majeed Simaan     6  2015 2023
+#> 11:      Mark Bennett     6  2014 2025
+#> 12:    Michael Kapler     6  2013 2019
+```
+
+These counts undercount some people. Speaker names are stored the way each year's
+agenda printed them, and the early agendas often printed a surname only, so "Boudt" in
+2010 and "Kris Boudt" in 2013 are two different strings here.
+
+## Search it
+
+The file carries a persisted BM25 index over `chunks`, built with DuckDB's `fts`
+extension. That means keyword search works with no model at all. A small wrapper that
+scores chunks, keeps each talk's best section, and joins the agenda back on:
+
+```r
+osqf_search <- function(query, k = 5) {
+  sql <- "
+    SELECT slug, section, score
+    FROM (SELECT slug, section, fts_main_chunks.match_bm25(chunk_id, ?) AS score
+          FROM chunks WHERE section <> 'Source')
+    WHERE score IS NOT NULL
+    ORDER BY score DESC"
+  hits <- as.data.table(dbGetQuery(con, sql, params = list(query)))
+  best <- hits[, .(score = max(score), section = section[which.max(score)]), by = slug]
+  best <- merge(best, talks[, .(slug, year, speaker, title)], by = "slug")
+  best[order(-score)][seq_len(min(k, .N)),
+       .(year, speaker, title = substr(title, 1, 52), section, score = round(score, 2))]
+}
+
+osqf_search("regime switching")
+#>    year          speaker                                                title      section score
+#> 1: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.56
+#> 2: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  5.42
+#> 3: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin     See also  5.19
+#> 4: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  5.16
+#> 5: 2009    Yohan Chalabi              Econometrics and Practice: Mind the Gap       Topics  5.16
+```
+
+And the half-remembered talk from the top of the post:
+
+```r
+osqf_search("garch optimizer starting values")
+#>    year           speaker                                                title       section score
+#> 1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  5.44
+#> 2: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.78
+#> 3: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.68
+#> 4: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  3.25
+#> 5: 2018         Xiao Qiao           Correlated Idiosyncratic Volatility Shocks       Methods  2.76
+```
+
+Chalabi, 2009, first hit. A talk with a posted deck has a `file_url` in `talks`
+pointing at the file on the conference's own hosting, so the next step is to open the
+real slides.
+
+Each note is split into the same sections. Here is the Methods section of one:
+
+```r
+cat(dbGetQuery(con, "SELECT text FROM chunks
+                     WHERE slug = '2015__alexander_mcneil' AND section = 'Methods'")$text)
+#> ## Methods
+#> - matrix exponential for transition probability estimation
+#> - Black-Scholes formula for equity/debt pricing
+#> - FFT-based portfolio loss distribution computation
+#> - generalized linear mixed models (GLMM) for default data calibration
+```
+
+## What the conference talked about, by year
+
+The same index answers a different kind of question: how often does a term come up
+each year? `conjunctive := 1` makes a multi-word query require every word.
+
+```r
+term_by_year <- function(term) {
+  sql <- "
+    SELECT DISTINCT c.slug
+    FROM chunks c
+    WHERE c.section <> 'Source'
+      AND fts_main_chunks.match_bm25(c.chunk_id, ?, conjunctive := 1) IS NOT NULL"
+  hit <- dbGetQuery(con, sql, params = list(term))$slug
+  talks[has_note == TRUE, .(term = term, talks = .N, hits = sum(slug %in% hit)), keyby = year]
+}
+
+terms <- c("garch", "bayesian", "machine learning", "high frequency")
+trend <- rbindlist(lapply(terms, term_by_year))
+trend[, share := hits / talks]
+
+dcast(trend, year ~ term, value.var = "hits")
+#>     year bayesian garch high frequency machine learning
+#>  1: 2009        5     2              0                0
+#>  2: 2010        0     2              0                0
+#>  3: 2011        1     0              2                1
+#>  4: 2012        2     0              3                0
+#>  5: 2013        5     2              2                0
+#>  6: 2014        4     2              4                1
+#>  7: 2015        0     1              3                2
+#>  8: 2016        2     1              5                4
+#>  9: 2017        5     6              3                6
+#> 10: 2018        2     3              2                6
+#> 11: 2019        5     5              3                4
+#> 12: 2022        0     0              0                5
+#> 13: 2023        3     0              0                6
+#> 14: 2024        2     0              1                2
+#> 15: 2025        2     0              1                4
+```
+
+```r
+library(ggplot2)
+ggplot(trend, aes(year, share)) +
+  geom_col(fill = "#2f6f9f", width = 0.75) +
+  facet_wrap(~term, ncol = 2) +
+  scale_y_continuous(labels = function(x) paste0(round(100 * x), "%")) +
+  labs(x = NULL, y = "share of that year's talks with a note") +
+  theme_minimal(base_size = 12)
+```
+
+![Share of each year's talks whose note matches a term. Machine learning rises from 2016; GARCH has no match after 2019.](osqf-terms-by-year.png)
+
+Machine learning is rare before 2016 and from 2022 on it is the most common of the
+four terms, or tied for it, every year. GARCH matches 24 talks through 2019 and none
+after. Read
+this as a sketch. The counts are small, a term has to appear in a note that a language
+model wrote from the slides, and a talk can use GARCH without the note saying so.
+
+## Related talks and recurring experts
+
+Two tables come precomputed from a graph that links talks to their topics, tags and
+speakers, ranked with Personalized PageRank. `related_talks` answers "what else should
+I read after this one":
+
+```r
+related <- as.data.table(dbGetQuery(con, "SELECT * FROM related_talks"))
+show_related <- function(s) {
+  r <- merge(related[slug == s],
+             talks[, .(related_slug = slug, year, speaker, title)], by = "related_slug")
+  r[order(rank), .(rank, year, speaker, title = substr(title, 1, 60), lift)]
+}
+
+talks[slug == "2009__diethelm_wuertz", .(year, speaker, title)]
+#>    year         speaker                                               title
+#> 1: 2009 Diethelm Wuertz Portfolio Analysis and Optimization with R/Rmetrics
+
+show_related("2009__diethelm_wuertz")
+#>     rank year           speaker                                                        title lift
+#>  1:    1 2015     Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of Volatilit 5.89
+#>  2:    2 2015      Ross Bennett  PortfolioAnalyticsAdvanced Moment Estimation & Optimization 5.75
+#>  3:    3 2014      Ross Bennett       Complex Portfolio Optimization with PortfolioAnalytics 5.75
+#>  4:    4 2014      John Burkett Portfolio OptimizationUtility, Computaton, Equities Applicat 5.67
+#>  5:    5 2015        Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen to good q 5.55
+#>  6:    6 2022   Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Trading St 5.44
+#>  7:    7 2019    Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher moment g 5.40
+#>  8:    8 2010             Boudt Portfolio Optimization with Conditional Value-at-Risk Budget 5.15
+#>  9:    9 2016     Majeed Simaan                    The Implicit Value of Tracking the Market 5.05
+#> 10:   10 2013 Ronald Hochreiter                   Financial Portfolio Optimization with (O)R 4.95
+```
+
+A 2009 Rmetrics talk leads to portfolio optimization talks by other people from 2010
+to 2022. `experts` is the same graph read the other way, speakers ranked per topic:
+
+```r
+experts <- as.data.table(dbGetQuery(con, "SELECT * FROM experts"))
+experts[entity == "topics/portfolio_optimization", .(rank, speaker, n_talks, score)]
+#>     rank           speaker n_talks score
+#>  1:    1      Ross Bennett       2 38.86
+#>  2:    2     Majeed Simaan       2 36.98
+#>  3:    3      John Burkett       2 34.07
+#>  4:    4        Steven Pav       1 18.78
+#>  5:    5   Jerzy Pawlowski       1 18.39
+#>  6:    6    Dries Cornilly       1 18.26
+#>  7:    7             Boudt       1 17.42
+#>  8:    8 Ronald Hochreiter       1 16.73
+#>  9:    9        Laura Vana       1 16.73
+#> 10:   10   Pedro Alexander       1 16.73
+```
+
+"Expert" here means "spoke on this topic at this conference, weighted by how specific
+the topic is". It says nothing about anyone's standing outside these agendas.
+
+## More like this, without a model
+
+Every chunk carries an embedding from `nomic-embed-text`. Embedding a new query needs
+that model running somewhere, but comparing two talks that are already in the file
+needs only DuckDB's `array_cosine_similarity`:
+
+```r
+talks[slug == "2013__kris_boudt", .(year, speaker, title)]
+#>    year    speaker                                                                   title
+#> 1: 2013 Kris Boudt Regime Switches in Volatility and Correlation of Financial Institutions
+
+similar <- as.data.table(dbGetQuery(con, "
+  SELECT b.slug, max(array_cosine_similarity(a.embedding, b.embedding)) AS cosine
+  FROM chunks a, chunks b
+  WHERE a.chunk_id = '2013__kris_boudt::Topics'
+    AND b.section = 'Topics' AND b.slug <> a.slug
+  GROUP BY b.slug ORDER BY cosine DESC LIMIT 5"))
+
+merge(similar, talks[, .(slug, year, speaker, title = substr(title, 1, 55))], by = "slug")[
+  order(-cosine), .(year, speaker, title, cosine = round(cosine, 3))]
+#>    year       speaker                                                   title cosine
+#> 1: 2017   David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.885
+#> 2: 2009 Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.843
+#> 3: 2012 Rob McCulloch                          Cholesky Stochastic Volatility  0.806
+#> 4: 2014    Eric Zivot                   Modeling Financial Time Series with R  0.804
+#> 5: 2017 Keven Bluteau Forecasting Performance of Markov-Switching GARCH Model  0.796
+```
+
+For free-text semantic search, the repository's
+[`R/query.R`](https://github.com/travisjakel/osqf-archive/blob/main/R/query.R) embeds
+the query with a local model and runs the same comparison.
+
+## What to keep in mind
+
+- **The notes are machine-written.** A 14-billion-parameter open-weight model read each
+  deck and filled a fixed template. Every key finding has to carry a quote from the
+  deck, and about 69% of those quotes validate against the extracted text. Treat a note
+  as a pointer to a deck, then read the deck.
+- **Titles are as scraped.** Where the agenda put a title and a subtitle on separate
+  lines, they arrive glued together ("STARSmooth", "RThe MSGARCH Package").
+- **Slides are not in the file.** Only derived notes and links are. The decks stay on
+  the conference's hosting, and the talks belong to their speakers. If you use what a
+  talk says, cite the speaker and the talk.
+- **Text is not the whole story.** Slide decks are full of charts and tables that text
+  extraction cannot read. The project's
+  [decision matrix](https://github.com/travisjakel/osqf-archive/blob/main/docs/decision_matrix.md)
+  and [paper](https://github.com/travisjakel/osqf-archive/blob/main/docs/paper.pdf)
+  measure when plain text, OCR, or page images are the right layer.
+
+```r
+dbDisconnect(con, shutdown = TRUE)
+```
+
+The notes are CC BY 4.0 for my own contribution, and the repository's `NOTICE.md` has
+the licence details and a takedown route for speakers. Issues and
+corrections are welcome at <https://github.com/travisjakel/osqf-archive>.
+
+*Run with R 4.5.0, duckdb 1.3.2 and data.table 1.17.6. The script that produced every
+output above is in this blog's repository under `_runs/osqf_r.R`.*

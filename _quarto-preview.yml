@@ -1,0 +1,3 @@
+# quarto preview --profile preview   (shows posts marked draft: true; never used by the publish action)
+website:
+  draft-mode: visible

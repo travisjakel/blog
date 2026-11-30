@@ -1,0 +1,74 @@
+
+#### setup ####
+source: https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb
+bytes: 51130368
+['about_info', 'chunks', 'experts', 'notes', 'paper_chunks', 'paper_links', 'related_talks', 'talk_tags', 'talks']
+
+#### shape ####
+ agenda_rows  with_note  first_year  last_year  conferences
+         835        626        2009       2025           15
+         section  chunks  avg_chars
+    Applications     462       83.0
+         Methods     462      127.0
+        See also     462      237.0
+          Source     462      260.0
+    Key findings     461      570.0
+References cited     461      113.0
+          Topics     457      123.0
+   Datasets used     454       71.0
+    Code & tools     428       75.0
+
+#### bm25 ####
+ year         speaker                                              title  bm25
+ 2014  Michael Kapler Average Correlation and Adaptive Shrinkage Estimat  5.45
+ 2019 Vincent Fuentes Large scale portfolio optimization: which sigma wo  4.77
+ 2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of  4.77
+ 2018      Kris Boudt The Minimum Regularized Covariance Determinant Est  4.54
+ 2013   Giles Heywood  Covariance forecasting for portfolio optimisation  4.14
+
+#### vector ####
+ year        speaker                                                 title
+ 2014 Michael Kapler Average Correlation and Adaptive Shrinkage Estimators
+ year           speaker                                              title  cosine
+ 2014      Mark Bennett Data Mining with Markowitz Portfolio Optimization    0.828
+ 2011           Gramacy Shrinkage Regression for Multivariate Inference wi   0.822
+ 2015       Ilya Kipnis Flexible Asset Allocation With Stepwise Correlatio   0.802
+ 2018 R. Douglas Martin Tutorial on Robust Statistics in Quantitative Fina   0.796
+ 2013     Giles Heywood  Covariance forecasting for portfolio optimisation   0.795
+
+#### overlap ####
+ talks  graph_picks  also_in_vector_top10  share
+   320        939.0                 232.0  0.247
+
+#### hubs ####
+ year         speaker                                                title  recommended_from
+ 2016   Majeed Simaan            The Implicit Value of Tracking the Market                23
+ 2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of V                22
+ 2015      Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen t                21
+ 2022 Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Tr                19
+ 2014    Ross Bennett Complex Portfolio Optimization with PortfolioAnalyti                18
+ 2015    Ross Bennett PortfolioAnalyticsAdvanced Moment Estimation & Optim                18
+ 2014    John Burkett Portfolio OptimizationUtility, Computaton, Equities                 17
+ 2019  Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher                 17
+
+#### chart ####
+ year  agenda_rows  with_note
+ 2009           16         16
+ 2010           38         30
+ 2011           48         37
+ 2012           60         45
+ 2013           60         44
+ 2014           62         45
+ 2015           67         49
+ 2016           74         56
+ 2017           75         57
+ 2018           77         59
+ 2019           80         62
+ 2022           48         30
+ 2023           58         40
+ 2024           31         24
+ 2025           41         32
+wrote osqf-archive-by-year.png
+
+#### done ####
+python 3.12.10 | duckdb 2.0.1 | pandas 3.1.2 | matplotlib 3.11.2
