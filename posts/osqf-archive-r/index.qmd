@@ -29,7 +29,7 @@ Illinois Chicago.
 
 ## Get the file
 
-The database is a release asset, about 33 MB. The link below is pinned to the v0.2
+The database is a release asset, about 36 MB. The link below is pinned to the v0.1
 release, so the outputs in this post stay reproducible.
 
 ```r
@@ -37,7 +37,7 @@ library(DBI)
 library(duckdb)
 library(data.table)
 
-url <- "https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb"
+url <- "https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb"
 download.file(url, "notes.duckdb", mode = "wb")
 
 con <- dbConnect(duckdb("notes.duckdb", read_only = TRUE))
@@ -50,8 +50,8 @@ dbGetQuery(con, "SELECT table_name FROM duckdb_tables()
 ```
 
 Nine tables. `talks` is the agenda, one row per entry. `notes` holds one markdown note
-per talk that had a readable deck. `chunks` is those notes cut by section, plus a one-sentence `Card` summary of each
-talk, and every chunk has a 768-dimension embedding. `related_talks` and `experts` are precomputed from a graph of
+per talk that had a readable deck. `chunks` is those notes cut by section, each with a
+768-dimension embedding. `related_talks` and `experts` are precomputed from a graph of
 talks, topics and speakers.
 
 ## What is in it
@@ -132,11 +132,11 @@ osqf_search <- function(query, k = 5) {
 
 osqf_search("regime switching")
 #>    year          speaker                                                title      section score
-#> 1: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin         Card  5.13
-#> 2: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.00
-#> 3: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  4.86
-#> 4: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Model         Card  4.85
-#> 5: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  4.61
+#> 1: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.51
+#> 2: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  5.37
+#> 3: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin     See also  5.12
+#> 4: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  5.10
+#> 5: 2009    Yohan Chalabi              Econometrics and Practice: Mind the Gap       Topics  5.10
 ```
 
 And the half-remembered talk from the top of the post:
@@ -144,11 +144,11 @@ And the half-remembered talk from the top of the post:
 ```r
 osqf_search("garch optimizer starting values")
 #>    year           speaker                                                title       section score
-#> 1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  4.85
-#> 2: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.54
-#> 3: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.40
-#> 4: 2017     Keven Bluteau Forecasting Performance of Markov-Switching GARCH Mo          Card  3.02
-#> 5: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  2.91
+#> 1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  5.35
+#> 2: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.72
+#> 3: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.66
+#> 4: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  3.21
+#> 5: 2018         Xiao Qiao           Correlated Idiosyncratic Volatility Shocks       Methods  2.74
 ```
 
 Chalabi, 2009, first hit. A talk with a posted deck has a `file_url` in `talks`
@@ -197,7 +197,7 @@ dcast(trend, year ~ term, value.var = "hits")
 #>  7: 2015        0     1              3                2
 #>  8: 2016        2     1              5                4
 #>  9: 2017        5     6              3                6
-#> 10: 2018        2     3              2                7
+#> 10: 2018        2     3              2                6
 #> 11: 2019        5     5              3                4
 #> 12: 2022        0     0              0                5
 #> 13: 2023        3     0              0                6
@@ -297,12 +297,12 @@ similar <- as.data.table(dbGetQuery(con, "
 
 merge(similar, talks[, .(slug, year, speaker, title = substr(title, 1, 55))], by = "slug")[
   order(-cosine), .(year, speaker, title, cosine = round(cosine, 3))]
-#>    year          speaker                                                   title cosine
-#> 1: 2009    Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.878
-#> 2: 2017      David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.876
-#> 3: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Models i  0.876
-#> 4: 2012    Rob McCulloch                          Cholesky Stochastic Volatility  0.870
-#> 5: 2017 Leopoldo Catania Generalized Autoregressive Score Models in RThe GAS Pac  0.869
+#>    year       speaker                                                   title cosine
+#> 1: 2017   David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.885
+#> 2: 2009 Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.843
+#> 3: 2012 Rob McCulloch                          Cholesky Stochastic Volatility  0.806
+#> 4: 2014    Eric Zivot                   Modeling Financial Time Series with R  0.804
+#> 5: 2017 Keven Bluteau Forecasting Performance of Markov-Switching GARCH Model  0.796
 ```
 
 For free-text semantic search, the repository's
