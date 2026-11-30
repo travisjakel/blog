@@ -1,56 +1,31 @@
 ---
 title: "Querying Google's Open Knowledge Format from R"
 description: >
-  Google's new OKF turns organizational knowledge into folders of markdown.
-  Here's how to validate one, load it into a DuckDB catalog, and run semantic
-  search over it — entirely from R.
+  The Open Knowledge Format stores curated knowledge for AI agents as a folder of
+  markdown files. This post validates one from R, loads it into a DuckDB catalog,
+  and queries its graph, its trust and lifecycle fields, and its text.
 date: "2026-06-22"
-categories: [R, OKF, DuckDB, RAG, knowledge]
+date-modified: "2026-11-30"
+categories: [R, OKF, DuckDB, RAG, knowledge, data.table]
+code-overflow: scroll
 ---
 
-In June 2026, Google Cloud published the
-[Open Knowledge Format (OKF)](https://github.com/GoogleCloudPlatform/knowledge-catalog) —
-a vendor-neutral way to represent the curated knowledge that AI agents need as context.
-The format is refreshingly boring: **a directory of markdown files with YAML
-frontmatter**, one "concept" per file, with markdown links forming a graph. If you can
-`cat` a file, you can read OKF.
+*Rewritten on 2026-11-30 for OKF v0.3 and okf 0.14.2. The June version of this post
+covered v0.1.*
 
-That minimalism is the point — but it leaves a gap. Google shipped a *producer* (an
-agent that turns BigQuery tables into OKF) and an HTML *visualizer*, and the community
-quickly added validators. What was missing was a way to **load an OKF bundle into
-something you can actually query** — and nothing existed in R at all.
+The [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format)
+is a vendor-neutral way to write down the curated knowledge an AI agent needs as
+context. Google Cloud proposed it in June 2026 and the spec, now at v0.3, lives in its
+own organisation. The format is plain: **a directory of markdown files with YAML
+frontmatter**, one concept per file, with markdown links between files forming a graph.
+If you can read a text file, you can read OKF.
 
-So I wrote [**okf-ingest**](https://github.com/travisjakel/okf-ingest), an R + Python
-package that reads a bundle, validates it, loads it into a portable **DuckDB** catalog,
-and lets you **semantically search** it. This post walks the R side end to end.
-(Disclosure: it's my package.)
+What the format does not give you is a way to query a bundle. I wrote
+[**okf-ingest**](https://github.com/travisjakel/okf-ingest) for that. Its R package,
+`okf`, reads a bundle, validates it, and loads it into a **DuckDB** catalog that you
+work with through `DBI` and, here, `data.table`. Disclosure: it is my package.
 
-## What an OKF bundle looks like
-
-A concept file is just frontmatter + markdown:
-
-```markdown
----
-type: Metric
-title: "Revenue"
-description: "Total order value over a period."
-tags: [finance, kpi]
-timestamp: 2026-06-21T00:00:00Z
----
-
-# Revenue
-
-Computed from [orders](/orders.md).
-```
-
-The only field OKF *requires* is `type` — and it's a free string, not an enum, because
-consumers must tolerate unknown types. Everything else (`title`, `description`, `tags`,
-`timestamp`) is recommended. Links like `[orders](/orders.md)` are untyped edges that
-turn the folder into a graph.
-
-## Install
-
-`okf` is on [R-universe](https://travisjakel.r-universe.dev):
+## Install, and get a bundle
 
 ```r
 install.packages("okf", repos = c(
@@ -59,116 +34,233 @@ install.packages("okf", repos = c(
 ))
 ```
 
+CRAN carries an older release of `okf`. Everything below needs the r-universe build.
+
+The spec repository ships four reference bundles. This post uses `acme_retail`, a small
+finance knowledge base with metrics, policies and attested SQL computations.
+
+```bash
+git clone --depth 1 https://github.com/open-knowledge-format/open-knowledge-format.git
+```
+
 ## Validate, permissively
 
-OKF's conformance bar is deliberately tiny: every non-reserved `.md` file must have
-parseable frontmatter with a non-empty `type`. Everything else — missing recommended
-fields, broken links, unknown types — is a *finding*, never a rejection. `okf` follows
-that to the letter:
+OKF's conformance bar is deliberately low. A file with no frontmatter or no `type` is
+simply not a concept. Broken links, missing recommended fields and unknown types are
+findings, never rejections.
 
 ```r
 library(okf)
+library(DBI)
+library(data.table)
 
-rd  <- okf_read("store")          # a bundle directory
-val <- okf_validate(rd)
-val
-#>                 path severity        rule                              message
-#> 1 metrics/revenue.md     warn broken_link unresolved link: /returns.md
+B   <- "open-knowledge-format/bundles/acme_retail"
+rd  <- okf_read(B)
+val <- as.data.table(okf_validate(rd))
+val[, .N, by = .(severity, rule)]
+#>    severity               rule N
+#> 1:     info non_concept_target 3
 ```
 
-One soft warning (a deliberately broken link in the example bundle), and the bundle is
-still conformant. A real linter would `stop()`; OKF says load what you can and report
-the rest.
+Three informational findings and nothing else. They say that some concepts point at a
+Python file in the bundle, which is a real file but not a concept.
 
-## Load into a DuckDB catalog
-
-`okf_ingest()` reads, validates, and writes everything into a DuckDB database:
+## Load it into DuckDB
 
 ```r
-res <- okf_ingest("store", db_path = "kb.duckdb")
+res <- okf_ingest(B, db_path = "kb.duckdb")
 str(res$summary)
-#> List of 8
-#>  $ n_files     : int 5
-#>  $ n_concepts  : int 3        # index.md / log.md are reserved, not concepts
-#>  $ n_conformant: int 3
+#> List of 9
+#>  $ n_files     : int 17
+#>  $ n_concepts  : int 9
+#>  $ n_conformant: int 9
 #>  $ conformant  : logi TRUE
 #>  $ errors      : int 0
-#>  $ warnings    : int 1
-#>  $ links_total : int 8
-#>  $ links_broken: int 1
-```
-
-From here it's *just DuckDB* — four tables (`okf_bundle`, `okf_concept`, `okf_link`,
-`okf_validation`) you can hit with `DBI`:
-
-```r
-library(DBI)
+#>  $ warnings    : int 0
+#>  $ links_total : int 44
+#>  $ links_broken: int 0
+#>  $ not_concepts: int 0
 con <- res$con
-
-dbGetQuery(con, "SELECT path, type, title FROM okf_concept WHERE NOT reserved")
-#>                 path           type    title
-#> 1       customers.md BigQuery Table Customers
-#> 2 metrics/revenue.md         Metric   Revenue
-#> 3          orders.md BigQuery Table   Orders
-
-# the concept graph
-okf_graph_df(con)[, c("src_path", "dst_path", "resolved")]
 ```
 
-Because the catalog is plain DuckDB, it's queryable from R, Python, or the bare `duckdb`
-CLI — and it's a single file you can ship.
-
-## The payoff: semantic search
-
-This is where okf-ingest goes past the other tools. `okf_embed()` chunks each concept
-body and embeds it (by default with a local [Ollama](https://ollama.com)
-`nomic-embed-text` model — no data leaves your machine, no API key), storing the vectors
-right in the catalog:
+`res$con` is an ordinary DuckDB connection. From here it is `DBI` and `data.table`:
 
 ```r
-okf_embed(con)            # -> number of chunks embedded
+dbGetQuery(con, "SELECT okf_version, title, n_concepts, conformant FROM okf_bundle")
+#>   okf_version       title n_concepts conformant
+#> 1         0.3 Acme Retail          9       TRUE
+
+concepts <- as.data.table(dbGetQuery(con, "SELECT path, type, title FROM okf_concept WHERE NOT reserved"))
+concepts[, .N, by = type][order(-N, type)]
+#>                    type N
+#> 1:               Metric 3
+#> 2: Attested Computation 2
+#> 3:               Policy 2
+#> 4:       BigQuery Table 1
+#> 5:                Skill 1
 ```
 
-Then `okf_rag()` embeds a query and ranks chunks by cosine similarity, using DuckDB's
-**native `list_cosine_similarity`** — no vector-database extension required:
+`type` is a free string, not an enum. The bundle's author chose these five. The catalog
+is a single file, and the Python package writes the same tables, so a bundle ingested
+in one language can be queried from the other.
+
+## The graph is more than body links
+
+A link in the markdown body is one kind of edge. Frontmatter fields that hold a path
+are edges too: a concept's `sources`, a computation's `executor` and `attester`, and
+`superseded_by` on a retired concept.
 
 ```r
-okf_rag(con, "how is revenue computed?", k = 3)[, c("path", "title", "score")]
-#>                 path     title score
-#> 1 metrics/revenue.md   Revenue 0.709
-#> 2          orders.md    Orders 0.642
-#> 3       customers.md Customers 0.478
+links <- as.data.table(dbGetQuery(con, "SELECT src_path, dst_path, kind, target FROM okf_link"))
+links[, .N, by = .(kind, target)][order(-N, kind)]
+#>             kind  target  N
+#> 1:          body concept 30
+#> 2:        source concept  8
+#> 3:      attester    file  2
+#> 4:      executor concept  2
+#> 5:          body    file  1
+#> 6: superseded_by concept  1
+
+links[kind == "superseded_by", .(src_path, dst_path)]
+#>                          src_path                dst_path
+#> 1: metrics/gross-margin-legacy.md metrics/gross-margin.md
 ```
 
-The pluggable embedder is just a function of `texts` returning vectors, so swapping in
-an OpenAI client (or anything else) is a one-liner.
-
-## Ingest straight from GitHub
-
-You don't need the bundle on disk. `okf_ingest()` accepts a git URL or a tar/zip
-archive (local or remote); it clones/extracts to a temp dir, finds the bundle, and
-cleans up after itself:
+Those frontmatter edges matter for impact questions. If the revenue recognition policy
+changes, what depends on it?
 
 ```r
-res2 <- okf_ingest(
-  "https://github.com/GoogleCloudPlatform/knowledge-catalog.git",
-  subdir  = "okf/samples/bitcoin",     # bundle within the repo
-  db_path = "bitcoin.duckdb"
-)
+okf_impact(con, "policies/revenue-recognition.md")$inbound
+#> [1] "computations/gross-margin-period.md" "computations/revenue-ytd.md"
+#> [3] "metrics/gross-margin.md"             "metrics/revenue.md"
+#> [5] "policies/index.md"                   "tables/orders.md"
+
+links[dst_path == "policies/revenue-recognition.md", .(src_path, kind)][order(src_path)]
+#>                               src_path   kind
+#> 1: computations/gross-margin-period.md source
+#> 2:         computations/revenue-ytd.md source
+#> 3:             metrics/gross-margin.md source
+#> 4:                  metrics/revenue.md source
+#> 5:                   policies/index.md   body
+#> 6:                    tables/orders.md source
 ```
 
-## Honest scope
+Five of the six are `source` edges. With body links alone, only the directory index
+would point at the policy.
 
-OKF is two weeks old — "an invitation, not yet a standard." And the *validate/lint*
-niche already has good tools (a Node validator, a pure-Rust crate). okf-ingest isn't
-trying to be another linter. It's the only tool that turns a bundle into a
-**SQL-queryable, semantically-searchable DuckDB catalog**, and the only one with R (and
-Python) bindings — which is exactly the gap if you live in the tidy/DuckDB/arrow world.
+## Trust and lifecycle
 
-If you're experimenting with agent context, knowledge bases, or just want a tidy way to
-query a folder of markdown, give it a spin:
+A concept can say who verified it, when, and whether it is still current. `okf_trust()`
+reads those fields into one row per file.
 
-- **Repo:** <https://github.com/travisjakel/okf-ingest>
-- **OKF spec:** <https://github.com/GoogleCloudPlatform/knowledge-catalog>
+```r
+tr <- as.data.table(okf_trust(rd))
+tr[!is.na(status), .(path, status, trust_tier, verified_at, is_current)]
+#>                                   path     status     trust_tier          verified_at is_current
+#> 1: computations/gross-margin-period.md     stable human-reviewed 2026-07-01T09:00:00Z       TRUE
+#> 2:         computations/revenue-ytd.md     stable human-reviewed 2026-07-01T09:00:00Z       TRUE
+#> 3:      metrics/gross-margin-legacy.md deprecated human-reviewed 2024-01-15T10:00:00Z      FALSE
+#> 4:             metrics/gross-margin.md     stable human-reviewed 2026-07-01T09:00:00Z       TRUE
+#> 5:                  metrics/revenue.md     stable human-reviewed 2026-07-01T09:00:00Z       TRUE
+#> 6:         policies/margin-standard.md     stable human-reviewed 2026-06-15T09:00:00Z       TRUE
+#> 7:     policies/revenue-recognition.md     stable human-reviewed 2026-06-15T09:00:00Z       TRUE
+#> 8:                 skills/run-on-bq.md     stable     unverified                 <NA>       TRUE
+#> 9:                    tables/orders.md     stable human-reviewed 2026-07-01T16:00:00Z       TRUE
+```
 
-Issues and PRs welcome.
+One metric is deprecated. An agent that retrieves it by keyword would use a definition
+the finance team retired. `current_only` drops concepts that are not current:
+
+```r
+hits <- as.data.table(okf_search(con, "gross margin"))
+hits[!is.na(type), .(path, title)]
+#>                               path                                                    title
+#> 1:  metrics/gross-margin-legacy.md                        Gross Margin (legacy, pre-FY2026)
+#> 2:         metrics/gross-margin.md                                             Gross Margin
+#> 3:     policies/margin-standard.md Acme Retail — Cost Allocation & Margin Standard (FY2026)
+#> 4: policies/revenue-recognition.md        Acme Retail — Revenue Recognition Policy (FY2026)
+
+hits <- as.data.table(okf_search(con, "gross margin", current_only = TRUE))
+hits[!is.na(type), .(path, title)]
+#>                               path                                                    title
+#> 1:         metrics/gross-margin.md                                             Gross Margin
+#> 2:     policies/margin-standard.md Acme Retail — Cost Allocation & Margin Standard (FY2026)
+#> 3: policies/revenue-recognition.md        Acme Retail — Revenue Recognition Policy (FY2026)
+```
+
+## Context for a model, without embeddings
+
+The format's own idea of retrieval is not vector search. It is: read the index, then
+follow links. `okf_context()` does that. It seeds on the concepts whose text matches
+the question, follows their links outward, and packs whole concepts into a token budget
+as one markdown string.
+
+```r
+ctx <- okf_context(con, query = "how is revenue recognized", max_tokens = 1500)
+ctx$est_tokens
+#> [1] 1409
+ctx$included
+#> [1] "computations/revenue-ytd.md"     "policies/revenue-recognition.md" "metrics/revenue.md"
+length(ctx$omitted)
+#> [1] 6
+```
+
+`ctx$text` is ready to paste into a prompt. It is deterministic: the same bundle and
+question give the same string, and no model is involved.
+
+## Semantic search, no vector database
+
+For a large bundle, or questions that share no words with the answer, embed the concept
+bodies. `okf_embed()` chunks and embeds them and stores the vectors in the same catalog.
+The default embedder is a local [Ollama](https://ollama.com) `nomic-embed-text`, so
+nothing leaves your machine, and any function from texts to vectors can replace it.
+
+```r
+okf_embed(con)
+#> [1] 32
+
+hits <- as.data.table(okf_rag(con, "how is revenue recognized?", k = 3))
+hits[, .(path, title, score = round(score, 3))]
+#>                               path                                             title score
+#> 1: policies/revenue-recognition.md Acme Retail — Revenue Recognition Policy (FY2026) 0.729
+#> 2: policies/revenue-recognition.md Acme Retail — Revenue Recognition Policy (FY2026) 0.713
+#> 3:              metrics/revenue.md                                           Revenue 0.712
+```
+
+The search is a brute-force cosine in DuckDB over the stored vectors. No vector
+extension is required.
+
+## Straight from a URL
+
+`okf_ingest()` also takes a git URL or a tar/zip archive. It fetches to a temporary
+directory, finds the bundle, and cleans up:
+
+```r
+btc <- okf_ingest("https://github.com/open-knowledge-format/open-knowledge-format.git",
+                  subdir = "bundles/crypto_bitcoin", db_path = "btc.duckdb")
+as.data.table(btc$summary[c("n_concepts", "conformant", "errors", "warnings", "links_total", "links_broken")])
+#>    n_concepts conformant errors warnings links_total links_broken
+#> 1:          9       TRUE      0        0          39            0
+```
+
+## Scope, honestly
+
+- **OKF is young.** v0.3 made breaking changes to v0.2, and it may change again.
+- **Validators are plentiful.** If you only need a linter, there are several. `okf` is
+  for the step after: a queryable catalog, the graph, lifecycle-aware retrieval, and the
+  same result from R and Python.
+- **Some features are mine, not OKF's.** `[[wikilinks]]`, a `.okfignore` file and a
+  `.okfstatus` file are okf-ingest extensions. The spec says wikilinks are not links in
+  OKF.
+- **A catalog records where it was built.** `okf_bundle.root` holds the path the bundle
+  was read from. Check it before you publish a `.duckdb` file.
+
+Links: [okf-ingest](https://github.com/travisjakel/okf-ingest) ·
+[r-universe](https://travisjakel.r-universe.dev/okf) ·
+[OKF spec](https://github.com/open-knowledge-format/open-knowledge-format). Issues and
+pull requests are welcome.
+
+*Run with okf 0.14.2 installed from r-universe, R 4.5.0, duckdb 1.3.2 and data.table
+1.17.6, against the spec repository at commit `527e81a`. Embeddings came from `nomic-embed-text` on a local
+server. The script that produced every output above is in this blog's repository under
+`_runs/okf_r_intro.R`.*

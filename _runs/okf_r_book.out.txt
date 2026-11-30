@@ -1,0 +1,53 @@
+
+#### versions ####
+okf 0.14.2 | built from: https://travisjakel.r-universe.dev 
+
+#### clone ####
+8f470c8 
+qmd chapters: 47 
+
+#### convert ####
+files written: 51 
+
+#### ingest ####
+   n_concepts conformant errors warnings links_total links_broken
+1:         49       TRUE      0        0          49            0
+
+#### sql ####
+                            type chapters  chars
+1:          Interpretable Models        6 171156
+2: Global Model-Agnostic Methods        8 170853
+3:  Local Model-Agnostic Methods        7 160891
+4: Neural Network Interpretation        5 115830
+5:                   Foundations        5  78995
+6:            Beyond the Methods        4  39440
+7:                      Appendix        4   5472
+8:                   Back Matter        2   3527
+9:                          Part        8   1340
+                                      title chars
+1:                                     LIME 31456
+2:                                     SHAP 31424
+3:              Counterfactual Explanations 28784
+4:                           Shapley Values 25364
+5:                   Scoped Rules (Anchors) 20175
+6:                    Ceteris Paribus Plots 14358
+7: Individual Conditional Expectation (ICE)  9330
+
+#### doctor ####
+[1] 100
+[1] 0
+
+#### graph ####
+[okf_graph_html] wrote iml-graph.html (51 nodes, 49 edges)
+[1] 16296
+
+#### rag ####
+[1] 1369
+   score       path          title
+1: 0.852 shapley.md Shapley Values
+2: 0.848 shapley.md Shapley Values
+3: 0.846 shapley.md Shapley Values
+4: 0.844 shapley.md Shapley Values
+
+#### done ####
+R 4.5.0 | okf 0.14.2 | duckdb 1.3.2 | data.table 1.17.6 

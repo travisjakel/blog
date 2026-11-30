@@ -203,8 +203,10 @@ always give the same catalog, the same graph and the same health score, which me
 you can assert on them in a test. A model enters only at the embedding step, and only
 if you want it.
 
-The same bundle can be read from R with the `okf` package, into the same catalog
-format. A separate post covers that side.
+The same bundle can be built and read from R with the `okf` package. I ran the R
+version of this converter on the same book: it wrote the same 51 files, byte for byte,
+and gave the same counts, health score and search hits. A
+[companion post](https://travisjakel.github.io/blog/posts/iml-book-r/) covers that side.
 
 ---
 
