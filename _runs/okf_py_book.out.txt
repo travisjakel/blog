@@ -1,0 +1,50 @@
+
+#### versions ####
+okf-ingest 0.14.2 | python 3.12.10
+
+#### clone ####
+8f470c8 2026-07-07
+qmd chapters: 47
+
+#### convert ####
+files written: 51
+
+#### validate ####
+bundle: iml-okf
+conformant: True  (errors: 0, warnings: 0)
+exit code: 0
+
+#### ingest_cli ####
+ingested iml-okf -> iml.duckdb
+  concepts=49 conformant=49 (True) errors=0 warnings=0 links=49 broken=0
+
+#### ingest_py ####
+{'n_files': 51, 'n_concepts': 49, 'n_conformant': 49, 'conformant': True, 'errors': 0, 'warnings': 0, 'links_total': 49, 'links_broken': 0, 'not_concepts': 0}
+[('Global Model-Agnostic Methods', 8), ('Part', 8), ('Local Model-Agnostic Methods', 7), ('Interpretable Models', 6), ('Foundations', 5), ('Neural Network Interpretation', 5), ('Appendix', 4), ('Beyond the Methods', 4), ('Back Matter', 2)]
+
+#### sql ####
+                                   title  chars
+                                    LIME  31456
+                                    SHAP  31424
+             Counterfactual Explanations  28784
+                          Shapley Values  25364
+                  Scoped Rules (Anchors)  20175
+                   Ceteris Paribus Plots  14358
+Individual Conditional Expectation (ICE)   9330
+
+#### doctor ####
+health: 100/100  (49/49 concepts clean · 0 errors · 0 warnings)
+exit code: 0
+
+#### graph ####
+[graph_html] wrote iml-graph.html (51 nodes, 49 edges)
+iml-graph.html bytes: 17201
+
+#### rag ####
+1369 chunks embedded
+[0.852] shapley.md#1  Shapley Values
+[0.848] shapley.md#38  Shapley Values
+[0.846] shapley.md#21  Shapley Values
+[0.844] shapley.md#11  Shapley Values
+
+#### done ####

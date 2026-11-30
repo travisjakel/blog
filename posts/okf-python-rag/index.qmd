@@ -1,121 +1,249 @@
 ---
 title: "Make any OKF knowledge bundle searchable: DuckDB + embeddings in Python"
 description: >
-  Google's Open Knowledge Format gives AI agents curated context as folders of
-  markdown. Here's a one-command way to load a bundle into a portable DuckDB
-  catalog and run semantic search over it — from Python (or R).
+  The Open Knowledge Format describes curated knowledge for AI agents as a folder of
+  markdown files. This post loads one into a DuckDB catalog from Python, then
+  queries its graph, its trust and lifecycle fields, and its text.
 date: "2026-06-22"
+date-modified: "2026-11-30"
 categories: [Python, OKF, DuckDB, RAG, LLM, agents]
+code-overflow: scroll
 ---
 
-If you're building with AI agents, you've felt the context problem: the model is only
-as good as the curated knowledge you feed it. In June 2026 Google Cloud proposed a
-standard for exactly that — the
-[Open Knowledge Format (OKF)](https://github.com/GoogleCloudPlatform/knowledge-catalog):
-a vendor-neutral way to represent organizational knowledge as **a directory of markdown
-files with YAML frontmatter**. One concept per file, markdown links as a graph,
-no required tooling. It formalizes the "LLM wiki" pattern teams were already hacking
-together.
+*Rewritten on 2026-11-30 for OKF v0.3 and okf-ingest 0.14.2. The June version of this
+post covered v0.1.*
 
-The format is intentionally minimal, which leaves an obvious question: once you *have*
-an OKF bundle, how do you **query** it — or feed it to a retrieval pipeline? Google
-shipped a producer and a visualizer; the community added validators. What was missing
-was a loader that makes a bundle **queryable and searchable**.
+An AI agent is only as good as the context it is given. The
+[Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format)
+is a small, vendor-neutral convention for that context: **a directory of markdown files
+with YAML frontmatter**, one concept per file, with ordinary links between files forming
+a graph. There is no database and no required tooling. Google Cloud proposed it in June
+2026, and the spec, now at v0.3, lives in its own organisation.
 
-[**okf-ingest**](https://github.com/travisjakel/okf-ingest) fills that gap. It reads a
-bundle, validates it (permissively, per spec), loads it into a portable **DuckDB**
-catalog, and lets you **semantically search** it — in Python and R, over the same
-catalog file. (Disclosure: it's my tool.)
+That minimalism leaves a practical question. Once you have a bundle, how do you query
+it, check it, or feed it to a retrieval pipeline?
+[**okf-ingest**](https://github.com/travisjakel/okf-ingest) is my answer: it reads a
+bundle, validates it the permissive way the spec asks for, and loads it into a
+**DuckDB** catalog you can query from Python or R. Disclosure: I wrote it.
 
-## One command, from a URL
+## Install, and get a bundle
 
-Install and ingest a bundle straight from GitHub — no clone, no download dance. The CLI
-handles git URLs and tar/zip archives, clones/extracts to a temp dir, finds the bundle,
-and cleans up:
+The spec repository ships four reference bundles. This post uses `acme_retail`, a
+small finance knowledge base with metrics, policies and attested SQL computations.
 
 ```bash
 pip install okf-ingest
-
-okf ingest https://github.com/GoogleCloudPlatform/knowledge-catalog.git \
-  --subdir okf/samples/bitcoin --db kb.duckdb
-#> ingested ... -> kb.duckdb
-#>   concepts=… conformant=… (True) errors=0 warnings=… links=… broken=…
+git clone --depth 1 https://github.com/open-knowledge-format/open-knowledge-format.git
 ```
 
-`validate` is a CI-friendly linter (non-zero exit on non-conformance); `query` runs SQL
-or a body search over the catalog:
+## Validate
+
+OKF's conformance bar is deliberately low. A file with no frontmatter or no `type` is
+simply not a concept. Broken links, missing recommended fields and unknown types are
+findings, never rejections.
 
 ```bash
-okf validate ./my-bundle --strict
-okf query kb.duckdb --search revenue
+okf validate open-knowledge-format/bundles/acme_retail
+#> bundle: open-knowledge-format/bundles/acme_retail
+#> conformant: True  (errors: 0, warnings: 0)
+#>   [info ] non_concept_target     attesters/index.md — reference resolves to a non-concept file: sql_equality.py
+#>   [info ] non_concept_target     computations/gross-margin-period.md — reference resolves to a non-concept file: /attesters/sql_equality.py
+#>   [info ] non_concept_target     computations/revenue-ytd.md — reference resolves to a non-concept file: /attesters/sql_equality.py
 ```
 
-## In Python
+The three `info` lines say that some concepts point at a Python file. That is a real
+file in the bundle, so the link is fine; it just is not a concept. `okf validate` exits
+non-zero on a non-conformant bundle, so it works as a CI check.
 
-The library mirrors the CLI. `ingest()` returns an open DuckDB connection plus a summary;
-from there it's plain DuckDB:
+## Load it into DuckDB
+
+```bash
+okf ingest open-knowledge-format/bundles/acme_retail --db kb.duckdb
+#> ingested open-knowledge-format/bundles/acme_retail -> kb.duckdb
+#>   concepts=9 conformant=9 (True) errors=0 warnings=0 links=44 broken=0
+```
+
+From here it is plain DuckDB. No okf code is needed to read the catalog:
+
+```python
+import duckdb
+
+con = duckdb.connect("kb.duckdb")
+
+con.sql("SELECT okf_version, title, n_concepts, conformant FROM okf_bundle").fetchall()
+#> [('0.3', 'Acme Retail', 9, True)]
+
+con.sql("""
+    SELECT type, count(*) AS n FROM okf_concept
+    WHERE NOT reserved GROUP BY type ORDER BY n DESC, type
+""").df()
+#>                 type  n
+#>               Metric  3
+#> Attested Computation  2
+#>               Policy  2
+#>       BigQuery Table  1
+#>                Skill  1
+```
+
+`type` is a free string, not an enum. The bundle's author chose these five.
+
+## The graph is more than body links
+
+A link in the markdown body is one kind of edge. Frontmatter fields that
+hold a path are edges too: a concept's `sources`, a computation's `executor` and
+`attester`, and `superseded_by` on a retired concept.
+
+```python
+con.sql("""
+    SELECT kind, target, count(*) AS n FROM okf_link
+    GROUP BY ALL ORDER BY n DESC, kind
+""").df()
+#>          kind  target  n
+#>          body concept 30
+#>        source concept  8
+#>      attester    file  2
+#>      executor concept  2
+#>          body    file  1
+#> superseded_by concept  1
+
+con.sql("SELECT src_path, dst_path FROM okf_link WHERE kind = 'superseded_by'").fetchall()
+#> [('metrics/gross-margin-legacy.md', 'metrics/gross-margin.md')]
+```
+
+Those frontmatter edges matter for impact questions. If the revenue recognition policy
+changes, what depends on it?
 
 ```python
 import okf
 
-con, summary = okf.ingest("./store", db_path="kb.duckdb")
-print(summary)
-# {'n_files': 5, 'n_concepts': 3, 'n_conformant': 3, 'conformant': True,
-#  'errors': 0, 'warnings': 1, 'links_total': 8, 'links_broken': 1}
-
-con.execute(
-    "SELECT path, type, title FROM okf_concept WHERE NOT reserved"
-).fetchall()
-# [('customers.md', 'BigQuery Table', 'Customers'),
-#  ('metrics/revenue.md', 'Metric', 'Revenue'),
-#  ('orders.md', 'BigQuery Table', 'Orders')]
+okf.impact(con, "policies/revenue-recognition.md")["inbound"]
+#> ['computations/gross-margin-period.md', 'computations/revenue-ytd.md', 'metrics/gross-margin.md', 'metrics/revenue.md', 'policies/index.md', 'tables/orders.md']
 ```
 
-OKF requires exactly one frontmatter field — `type`, a free string — and is emphatically
-permissive: missing recommended fields, unknown types, and broken links become
-*findings*, never rejections. The catalog records them in an `okf_validation` table.
+Five of those six are `source` edges from frontmatter: both computations, both current
+metrics and the orders table. With body links alone, only the directory index would
+point at the policy.
 
-## Semantic search, no vector DB
+## Trust and lifecycle
 
-This is the part the other OKF tools don't do. `embed()` chunks concept bodies and
-embeds them (default: a local [Ollama](https://ollama.com) `nomic-embed-text` model — no
-API key, nothing leaves your machine), storing vectors in the catalog. The embedder is
-just a callable `texts -> list[vector]`, so swapping in OpenAI is trivial.
+A concept can say who verified it, when, and whether it is still current.
+`okf trust` reads those fields into one line per file: status, trust tier, and the last
+verification.
+
+```bash
+okf trust open-knowledge-format/bundles/acme_retail
+#> attesters/index.md                             -           unverified       -
+#> computations/gross-margin-period.md            stable      human-reviewed   2026-07-01T09:00:00Z
+#> computations/index.md                          -           unverified       -
+#> computations/revenue-ytd.md                    stable      human-reviewed   2026-07-01T09:00:00Z
+#> index.md                                       -           unverified       -
+#> log.md                                         -           unverified       -
+#> metrics/gross-margin-legacy.md                 deprecated  human-reviewed   NOT-CURRENT 2024-01-15T10:00:00Z
+#> metrics/gross-margin.md                        stable      human-reviewed   2026-07-01T09:00:00Z
+#> metrics/index.md                               -           unverified       -
+#> metrics/revenue.md                             stable      human-reviewed   2026-07-01T09:00:00Z
+#> policies/index.md                              -           unverified       -
+#> policies/margin-standard.md                    stable      human-reviewed   2026-06-15T09:00:00Z
+#> policies/revenue-recognition.md                stable      human-reviewed   2026-06-15T09:00:00Z
+#> skills/index.md                                -           unverified       -
+#> skills/run-on-bq.md                            stable      unverified       -
+#> tables/index.md                                -           unverified       -
+#> tables/orders.md                               stable      human-reviewed   2026-07-01T16:00:00Z
+```
+
+One metric is deprecated. An agent that retrieves it by keyword will happily use a
+definition the finance team retired. `current_only` drops concepts that are not current
+from a search:
 
 ```python
-import okf.rag as rag
-
-con, _ = okf.ingest("./store", db_path="kb.duckdb")
-rag.embed(con)                                   # chunk + embed
-
-for path, title, cid, score, text in rag.rag(con, "how is revenue computed?", k=3):
-    print(f"[{score:.3f}] {path} — {title}")
-# [0.709] metrics/revenue.md — Revenue
-# [0.642] orders.md — Orders
-# [0.478] customers.md — Customers
+for flag in (False, True):
+    print("current_only =", flag)
+    for path, type_, title in okf.search(con, "gross margin", current_only=flag):
+        if type_:                       # skip the directory index pages
+            print("  ", path, "|", title)
+#> current_only = False
+#>    metrics/gross-margin-legacy.md | Gross Margin (legacy, pre-FY2026)
+#>    metrics/gross-margin.md | Gross Margin
+#>    policies/margin-standard.md | Acme Retail — Cost Allocation & Margin Standard (FY2026)
+#>    policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)
+#> current_only = True
+#>    metrics/gross-margin.md | Gross Margin
+#>    policies/margin-standard.md | Acme Retail — Cost Allocation & Margin Standard (FY2026)
+#>    policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)
 ```
 
-Search is brute-force cosine via DuckDB's native `list_cosine_similarity` — **no
-vector-database extension required**. For most knowledge bundles (hundreds to tens of
-thousands of chunks) that's plenty; a DuckDB-vss HNSW index is a drop-in upgrade for
-larger corpora.
+## Context for a model, without embeddings
 
-## The reusable pattern
+The format's own idea of retrieval is not vector search. It is: read the index, then
+follow links. `okf.context()` does that. It seeds on the concepts whose text matches
+the question, follows their links outward, and packs whole concepts into a token budget
+as one markdown string.
 
-Strip away OKF and the takeaway is a **portable RAG index over a folder of files**:
-parse → load into DuckDB → embed → cosine-search, all in one self-contained `.duckdb`
-file with zero services to run. Because the catalog format is shared across the
-bindings, you can **ingest in Python and query in R** (or vice-versa) — same file, same
-tables.
+```python
+ctx = okf.context(con, query="how is revenue recognized", max_tokens=1500)
+print(ctx["est_tokens"], "tokens")
+print("included:", ctx["included"])
+print("omitted: ", ctx["omitted"])
+#> 1409 tokens
+#> included: ['computations/revenue-ytd.md', 'policies/revenue-recognition.md', 'metrics/revenue.md']
+#> omitted:  ['computations/gross-margin-period.md', 'metrics/gross-margin.md', 'tables/orders.md', 'policies/margin-standard.md', 'skills/run-on-bq.md', 'metrics/gross-margin-legacy.md']
+```
 
-## Honest scope
+`ctx["text"]` is ready to paste into a prompt. It is deterministic: the same bundle and
+question give the same string, with no model involved. For a small, well-linked bundle
+this is often all the retrieval you need.
 
-OKF is brand new and may evolve, and the *validator* niche already has solid tools
-(Node, a pure-Rust crate). okf-ingest is for the next step: turning a bundle into a
-**queryable, searchable catalog** from Python or R. If you're wiring OKF into a
-retrieval pipeline or an agent's context, it should save you an afternoon.
+## Semantic search, no vector database
 
-- **Repo:** <https://github.com/travisjakel/okf-ingest>
-- **OKF spec:** <https://github.com/GoogleCloudPlatform/knowledge-catalog>
+For a large bundle, or questions that share no words with the answer, embed the concept
+bodies. `okf.embed()` chunks and embeds them and stores the vectors in the same catalog.
+The default embedder is a local [Ollama](https://ollama.com) `nomic-embed-text`, so
+nothing leaves your machine, and any function from texts to vectors can replace it.
 
-Stars, issues, and PRs welcome.
+```python
+print(okf.embed(con), "chunks embedded")
+for path, title, chunk, score, text in okf.rag_search(con, "how is revenue recognized?", k=3):
+    print(f"[{score:.3f}] {path}#{chunk}  {title}")
+#> 32 chunks embedded
+#> [0.729] policies/revenue-recognition.md#1  Acme Retail — Revenue Recognition Policy (FY2026)
+#> [0.713] policies/revenue-recognition.md#4  Acme Retail — Revenue Recognition Policy (FY2026)
+#> [0.712] metrics/revenue.md#1  Revenue
+```
+
+The search is a brute-force cosine over a DuckDB list column. No vector extension is
+required, which is the right trade for bundles of hundreds to tens of thousands of
+chunks.
+
+## Straight from a URL
+
+You do not need a clone. `okf ingest` takes a git URL or a tar/zip archive, fetches it
+to a temporary directory, and cleans up:
+
+```bash
+okf ingest https://github.com/open-knowledge-format/open-knowledge-format.git \
+  --subdir bundles/crypto_bitcoin --db btc.duckdb
+#> ingested https://github.com/open-knowledge-format/open-knowledge-format.git -> btc.duckdb
+#>   concepts=9 conformant=9 (True) errors=0 warnings=0 links=39 broken=0
+```
+
+## Scope, honestly
+
+- **OKF is young.** v0.3 made breaking changes to v0.2, and it may change again.
+- **Validators are plentiful.** If you only need a linter, there are several. okf-ingest
+  is for the step after: a queryable catalog, the graph, lifecycle-aware retrieval, and
+  the same result from Python and R.
+- **Some features are mine, not OKF's.** `[[wikilinks]]`, a `.okfignore` file and a
+  `.okfstatus` file are okf-ingest extensions. The spec says wikilinks are not links in
+  OKF.
+- **A catalog records where it was built.** `okf_bundle.root` holds the path the bundle
+  was read from. Check it before you publish a `.duckdb` file.
+
+Links: [okf-ingest](https://github.com/travisjakel/okf-ingest) ·
+[PyPI](https://pypi.org/project/okf-ingest/) ·
+[OKF spec](https://github.com/open-knowledge-format/open-knowledge-format). Issues and
+pull requests are welcome.
+
+*Run with okf-ingest 0.14.2 on Python 3.12.10, against the spec repository at commit
+`527e81a` (2026-11-18). Embeddings came from `nomic-embed-text` on a local server. The
+script that produced every output above is in this blog's repository under
+`_runs/okf_py_intro.py`.*

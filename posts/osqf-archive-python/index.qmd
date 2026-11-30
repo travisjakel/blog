@@ -48,8 +48,7 @@ con.sql("""
     SELECT table_name FROM duckdb_tables()
     WHERE schema_name = 'main' ORDER BY table_name
 """).df()["table_name"].tolist()
-#> ['about_info', 'chunks', 'experts', 'notes', 'paper_chunks', 'paper_links',
-#>  'related_talks', 'talk_tags', 'talks']
+#> ['about_info', 'chunks', 'experts', 'notes', 'paper_chunks', 'paper_links', 'related_talks', 'talk_tags', 'talks']
 ```
 
 ## What is in it

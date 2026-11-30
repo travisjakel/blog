@@ -1,0 +1,87 @@
+
+#### versions ####
+okf-ingest 0.14.2 | python 3.12.10
+
+#### clone ####
+
+527e81a 2026-11-18
+
+#### validate ####
+bundle: open-knowledge-format/bundles/acme_retail
+conformant: True  (errors: 0, warnings: 0)
+  [info ] non_concept_target     attesters/index.md — reference resolves to a non-concept file: sql_equality.py
+  [info ] non_concept_target     computations/gross-margin-period.md — reference resolves to a non-concept file: /attesters/sql_equality.py
+  [info ] non_concept_target     computations/revenue-ytd.md — reference resolves to a non-concept file: /attesters/sql_equality.py
+exit code: 0
+
+#### ingest ####
+ingested open-knowledge-format/bundles/acme_retail -> kb.duckdb
+  concepts=9 conformant=9 (True) errors=0 warnings=0 links=44 broken=0
+
+#### python_catalog ####
+[('0.3', 'Acme Retail', 9, True)]
+                type  n
+              Metric  3
+Attested Computation  2
+              Policy  2
+      BigQuery Table  1
+               Skill  1
+         kind  target  n
+         body concept 30
+       source concept  8
+     attester    file  2
+     executor concept  2
+         body    file  1
+superseded_by concept  1
+[('metrics/gross-margin-legacy.md', 'metrics/gross-margin.md')]
+
+#### impact ####
+['computations/gross-margin-period.md', 'computations/revenue-ytd.md', 'metrics/gross-margin.md', 'metrics/revenue.md', 'policies/index.md', 'tables/orders.md']
+
+#### trust ####
+attesters/index.md                             -           unverified       -
+computations/gross-margin-period.md            stable      human-reviewed   2026-07-01T09:00:00Z
+computations/index.md                          -           unverified       -
+computations/revenue-ytd.md                    stable      human-reviewed   2026-07-01T09:00:00Z
+index.md                                       -           unverified       -
+log.md                                         -           unverified       -
+metrics/gross-margin-legacy.md                 deprecated  human-reviewed   NOT-CURRENT 2024-01-15T10:00:00Z
+metrics/gross-margin.md                        stable      human-reviewed   2026-07-01T09:00:00Z
+metrics/index.md                               -           unverified       -
+metrics/revenue.md                             stable      human-reviewed   2026-07-01T09:00:00Z
+policies/index.md                              -           unverified       -
+policies/margin-standard.md                    stable      human-reviewed   2026-06-15T09:00:00Z
+policies/revenue-recognition.md                stable      human-reviewed   2026-06-15T09:00:00Z
+skills/index.md                                -           unverified       -
+skills/run-on-bq.md                            stable      unverified       -
+tables/index.md                                -           unverified       -
+tables/orders.md                               stable      human-reviewed   2026-07-01T16:00:00Z
+
+#### search ####
+current_only = False
+   metrics/gross-margin-legacy.md | Gross Margin (legacy, pre-FY2026)
+   metrics/gross-margin.md | Gross Margin
+   policies/margin-standard.md | Acme Retail — Cost Allocation & Margin Standard (FY2026)
+   policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)
+current_only = True
+   metrics/gross-margin.md | Gross Margin
+   policies/margin-standard.md | Acme Retail — Cost Allocation & Margin Standard (FY2026)
+   policies/revenue-recognition.md | Acme Retail — Revenue Recognition Policy (FY2026)
+
+#### context ####
+1409 tokens
+included: ['computations/revenue-ytd.md', 'policies/revenue-recognition.md', 'metrics/revenue.md']
+omitted:  ['computations/gross-margin-period.md', 'metrics/gross-margin.md', 'tables/orders.md', 'policies/margin-standard.md', 'skills/run-on-bq.md', 'metrics/gross-margin-legacy.md']
+
+#### rag ####
+32 chunks embedded
+[0.729] policies/revenue-recognition.md#1  Acme Retail — Revenue Recognition Policy (FY2026)
+[0.713] policies/revenue-recognition.md#4  Acme Retail — Revenue Recognition Policy (FY2026)
+[0.712] metrics/revenue.md#1  Revenue
+
+#### url ####
+ingested https://github.com/open-knowledge-format/open-knowledge-format.git -> btc.duckdb
+  concepts=9 conformant=9 (True) errors=0 warnings=0 links=39 broken=0
+
+#### done ####
+spec repo at 527e81a 2026-11-18
