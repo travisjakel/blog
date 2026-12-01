@@ -2,6 +2,7 @@
   {
     "listing": "/python.html",
     "items": [
+      "/posts/osqf-archive-python/index.html",
       "/posts/iml-book-python/index.html",
       "/posts/okf-python-rag/index.html"
     ]
@@ -9,6 +10,8 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/osqf-archive-r/index.html",
+      "/posts/osqf-archive-python/index.html",
       "/posts/iml-book-python/index.html",
       "/posts/iml-book-r/index.html",
       "/posts/okf-python-rag/index.html",
@@ -18,6 +21,7 @@
   {
     "listing": "/r.html",
     "items": [
+      "/posts/osqf-archive-r/index.html",
       "/posts/iml-book-r/index.html",
       "/posts/okf-r-duckdb/index.html"
     ]

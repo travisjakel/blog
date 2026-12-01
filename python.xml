@@ -10,7 +10,577 @@
 <atom:link href="https://travisjakel.github.io/blog/python.xml" rel="self" type="application/rss+xml"/>
 <description>Posts with Python code. This page&#39;s feed (python.xml) is the one given to Python-bloggers and Planet Python.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Mon, 30 Nov 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 01 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>A conference archive as one DuckDB file: keyword search, embeddings and a talk graph from Python</title>
+  <dc:creator>Travis Jakel</dc:creator>
+  <link>https://travisjakel.github.io/blog/posts/osqf-archive-python/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>A retrieval stack usually means a document store, a search engine and a vector database. For a corpus of a few thousand passages that is a lot of machinery. This post works through the alternative: one DuckDB file that holds the documents, a BM25 index, the embeddings and a precomputed graph, queried from Python with <code>duckdb</code> and <code>pandas</code>.</p>
+<p>The corpus is real. <a href="https://github.com/travisjakel/osqf-archive"><strong>osqf-archive</strong></a> is a project of mine that indexes the osQF / R-in-Finance conference, 2009 to 2025: every posted slide deck read by a local language model into a structured note. The talks are about R, but the file is just DuckDB, and the Python side is the interesting one for retrieval work.</p>
+<p>Two disclosures. I wrote the project. And it is independent and unofficial: it is not affiliated with or endorsed by the osQF conference, its committee, or the University of Illinois Chicago.</p>
+<section id="get-the-file" class="level2">
+<h2 class="anchored" data-anchor-id="get-the-file">Get the file</h2>
+<p>About 33 MB, pinned to the v0.2 release so the outputs below stay reproducible.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">pip</span> install duckdb pandas matplotlib</span>
+<span id="cb1-2"><span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">curl</span> <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">-L</span> <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">-o</span> notes.duckdb <span class="dt" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">\</span></span>
+<span id="cb1-3">  https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb</span></code></pre></div></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> duckdb</span>
+<span id="cb2-2"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> pandas <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> pd</span>
+<span id="cb2-3"></span>
+<span id="cb2-4">con <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> duckdb.<span class="ex" style="color: null;
+background-color: null;
+font-style: inherit;">connect</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"notes.duckdb"</span>, read_only<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">True</span>)</span>
+<span id="cb2-5">con.execute(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"INSTALL fts; LOAD fts;"</span>)   <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># DuckDB's full-text extension</span></span>
+<span id="cb2-6"></span>
+<span id="cb2-7">con.sql(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb2-8"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT table_name FROM duckdb_tables()</span></span>
+<span id="cb2-9"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    WHERE schema_name = 'main' ORDER BY table_name</span></span>
+<span id="cb2-10"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"table_name"</span>].tolist()</span>
+<span id="cb2-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; ['about_info', 'chunks', 'experts', 'notes', 'paper_chunks', 'paper_links', 'related_talks', 'talk_tags', 'talks']</span></span></code></pre></div></div>
+</section>
+<section id="what-is-in-it" class="level2">
+<h2 class="anchored" data-anchor-id="what-is-in-it">What is in it</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1">con.sql(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb3-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT count(*)                                            AS agenda_rows,</span></span>
+<span id="cb3-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           count(*) FILTER (slug IN (FROM notes SELECT slug))  AS with_note,</span></span>
+<span id="cb3-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           min(year) AS first_year, max(year) AS last_year,</span></span>
+<span id="cb3-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           count(DISTINCT year)                                AS conferences</span></span>
+<span id="cb3-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM talks</span></span>
+<span id="cb3-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()</span>
+<span id="cb3-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  agenda_rows  with_note  first_year  last_year  conferences</span></span>
+<span id="cb3-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;          835        626        2009       2025           15</span></span></code></pre></div></div>
+<p><code>talks</code> is the agenda. <code>notes</code> has one markdown note for each talk with a readable deck. <code>chunks</code> is the notes cut by section, plus a one-sentence <code>Card</code> summary of each talk, and each chunk carries a 768-dimension embedding from <code>nomic-embed-text</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1">con.sql(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb4-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT section, count(*) AS chunks, round(avg(length(text))) AS avg_chars</span></span>
+<span id="cb4-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM chunks GROUP BY section HAVING count(*) &gt; 1 ORDER BY chunks DESC, section</span></span>
+<span id="cb4-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()</span>
+<span id="cb4-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;          section  chunks  avg_chars</span></span>
+<span id="cb4-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     Applications     462       83.0</span></span>
+<span id="cb4-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;             Card     462      209.0</span></span>
+<span id="cb4-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;          Methods     462      127.0</span></span>
+<span id="cb4-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     Key findings     461      570.0</span></span>
+<span id="cb4-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; References cited     461      113.0</span></span>
+<span id="cb4-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;           Topics     457      123.0</span></span>
+<span id="cb4-12"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    Datasets used     454       71.0</span></span>
+<span id="cb4-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     Code &amp; tools     428       75.0</span></span></code></pre></div></div>
+<p>The chunks are short and uniform because the notes follow a fixed template. That matters later: an embedding of a 120-character bullet list behaves differently from an embedding of a page of prose.</p>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://travisjakel.github.io/blog/posts/osqf-archive-python/osqf-archive-by-year.png" class="img-fluid figure-img"></p>
+<figcaption>Agenda rows and talks with a note, by conference year. Nothing is archived for 2020 and 2021.</figcaption>
+</figure>
+</div>
+</section>
+<section id="layer-1-bm25-no-model" class="level2">
+<h2 class="anchored" data-anchor-id="layer-1-bm25-no-model">Layer 1: BM25, no model</h2>
+<p>The file ships with a persisted full-text index over <code>chunks</code>, so keyword search needs nothing but the <code>fts</code> extension. Score every chunk, keep each talk’s best one, join the agenda:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1">BM25 <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb5-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT slug, section, chunk_id, score</span></span>
+<span id="cb5-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM (SELECT slug, section, chunk_id,</span></span>
+<span id="cb5-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">                 fts_main_chunks.match_bm25(chunk_id, $q) AS score</span></span>
+<span id="cb5-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">          FROM chunks)</span></span>
+<span id="cb5-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    WHERE score IS NOT NULL</span></span>
+<span id="cb5-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb5-8"></span>
+<span id="cb5-9"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> keyword_search(q, k<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>):</span>
+<span id="cb5-10">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> con.execute(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"""</span></span>
+<span id="cb5-11"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        WITH hits AS (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>BM25<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)</span></span>
+<span id="cb5-12"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        SELECT t.year, t.speaker, left(t.title, 50) AS title, round(max(h.score), 2) AS bm25</span></span>
+<span id="cb5-13"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        FROM hits h JOIN talks t USING (slug)</span></span>
+<span id="cb5-14"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        GROUP BY ALL ORDER BY bm25 DESC LIMIT $k</span></span>
+<span id="cb5-15"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    """</span>, {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"q"</span>: q, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"k"</span>: k}).df()</span>
+<span id="cb5-16"></span>
+<span id="cb5-17">keyword_search(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"covariance shrinkage"</span>)</span>
+<span id="cb5-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  year         speaker                                              title  bm25</span></span>
+<span id="cb5-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2014  Michael Kapler Average Correlation and Adaptive Shrinkage Estimat  5.00</span></span>
+<span id="cb5-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2019 Vincent Fuentes Large scale portfolio optimization: which sigma wo  4.36</span></span>
+<span id="cb5-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of  4.36</span></span>
+<span id="cb5-22"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2013   Giles Heywood  Covariance forecasting for portfolio optimisation  4.16</span></span>
+<span id="cb5-23"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2018      Kris Boudt The Minimum Regularized Covariance Determinant Est  4.13</span></span></code></pre></div></div>
+<p>Five talks on estimating covariance matrices, from five different years. For a corpus this size, BM25 over well-structured notes is a strong baseline, and it costs nothing to serve.</p>
+</section>
+<section id="layer-2-nearest-neighbours-on-stored-embeddings" class="level2">
+<h2 class="anchored" data-anchor-id="layer-2-nearest-neighbours-on-stored-embeddings">Layer 2: nearest neighbours on stored embeddings</h2>
+<p>Embedding a new query needs the embedding model. Comparing two things already in the file does not: DuckDB’s <code>array_cosine_similarity</code> works directly on the fixed-size array column. Here is “more like this talk”, comparing Topics sections only so that like is compared with like:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1">NEIGHBOURS <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb6-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT a.slug, b.slug AS other,</span></span>
+<span id="cb6-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           array_cosine_similarity(a.embedding, b.embedding) AS cosine,</span></span>
+<span id="cb6-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           row_number() OVER (PARTITION BY a.slug ORDER BY</span></span>
+<span id="cb6-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">               array_cosine_similarity(a.embedding, b.embedding) DESC) AS r</span></span>
+<span id="cb6-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM chunks a JOIN chunks b</span></span>
+<span id="cb6-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">      ON a.section = 'Topics' AND b.section = 'Topics' AND a.slug &lt;&gt; b.slug</span></span>
+<span id="cb6-8"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb6-9"></span>
+<span id="cb6-10"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">def</span> more_like(slug, k<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>):</span>
+<span id="cb6-11">    <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">return</span> con.execute(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"""</span></span>
+<span id="cb6-12"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        WITH n AS (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>NEIGHBOURS<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">)</span></span>
+<span id="cb6-13"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        SELECT t.year, t.speaker, left(t.title, 50) AS title, round(n.cosine, 3) AS cosine</span></span>
+<span id="cb6-14"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        FROM n JOIN talks t ON t.slug = n.other</span></span>
+<span id="cb6-15"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        WHERE n.slug = $slug AND n.r &lt;= $k ORDER BY n.r</span></span>
+<span id="cb6-16"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    """</span>, {<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"slug"</span>: slug, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"k"</span>: k}).df()</span>
+<span id="cb6-17"></span>
+<span id="cb6-18">more_like(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2014__michael_kapler"</span>)   <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># "Average Correlation and Adaptive Shrinkage Estimators"</span></span>
+<span id="cb6-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  year         speaker                                              title  cosine</span></span>
+<span id="cb6-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of   0.906</span></span>
+<span id="cb6-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2011         Gramacy Shrinkage Regression for Multivariate Inference wi   0.883</span></span>
+<span id="cb6-22"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015     Ilya Kipnis Flexible Asset Allocation With Stepwise Correlatio   0.883</span></span>
+<span id="cb6-23"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2017  Dries Cornilly Nearest Comoment Estimation with Unobserved Factor   0.883</span></span>
+<span id="cb6-24"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2019 Vincent Fuentes Large scale portfolio optimization: which sigma wo   0.868</span></span></code></pre></div></div>
+<p>That is an exact scan, and on my machine it returns in about 10 milliseconds. The file also holds an HNSW index for the <code>vss</code> extension, but at this size you do not need it. An approximate index earns its keep at millions of vectors, not thousands.</p>
+</section>
+<section id="layer-3-a-graph-and-how-much-it-agrees-with-the-vectors" class="level2">
+<h2 class="anchored" data-anchor-id="layer-3-a-graph-and-how-much-it-agrees-with-the-vectors">Layer 3: a graph, and how much it agrees with the vectors</h2>
+<p><code>related_talks</code> is a third signal, precomputed from a graph that links talks to their topics, tags and speakers and ranked with Personalized PageRank. The useful question is whether it tells you anything the embeddings do not. That can be measured in one query: of each talk’s top five graph recommendations, how many are also among its ten nearest neighbours by embedding?</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1">con.execute(<span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">f"""</span></span>
+<span id="cb7-2"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    WITH n AS (</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">{</span>NEIGHBOURS<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">}</span><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">),</span></span>
+<span id="cb7-3"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    vec AS (SELECT slug, other FROM n WHERE r &lt;= 10),</span></span>
+<span id="cb7-4"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    graph AS (SELECT slug, related_slug AS other FROM related_talks WHERE rank &lt;= 5),</span></span>
+<span id="cb7-5"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    per_talk AS (</span></span>
+<span id="cb7-6"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        SELECT g.slug, count(*) AS graph_picks, count(v.other) AS also_in_vector_top10</span></span>
+<span id="cb7-7"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        FROM graph g LEFT JOIN vec v ON v.slug = g.slug AND v.other = g.other</span></span>
+<span id="cb7-8"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        WHERE g.slug IN (SELECT slug FROM vec)</span></span>
+<span id="cb7-9"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">        GROUP BY g.slug</span></span>
+<span id="cb7-10"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    )</span></span>
+<span id="cb7-11"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT count(*) AS talks, sum(graph_picks) AS graph_picks,</span></span>
+<span id="cb7-12"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           sum(also_in_vector_top10) AS also_in_vector_top10,</span></span>
+<span id="cb7-13"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           round(sum(also_in_vector_top10) / sum(graph_picks), 3) AS share</span></span>
+<span id="cb7-14"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM per_talk</span></span>
+<span id="cb7-15"><span class="ss" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()</span>
+<span id="cb7-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  talks  graph_picks  also_in_vector_top10  share</span></span>
+<span id="cb7-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    320        939.0                 281.0  0.299</span></span></code></pre></div></div>
+<p>About 30%. Seven of every ten talks the graph recommends are outside the embedding’s top ten, so the two layers are mostly finding different things. Whether the graph’s picks are <em>better</em> is a separate question that needs relevance judgments, and this query does not answer it.</p>
+<p>It does have a visible bias. Count how often each talk is recommended:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1">con.sql(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb8-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT t.year, t.speaker, left(t.title, 52) AS title, count(*) AS recommended_from</span></span>
+<span id="cb8-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM related_talks r JOIN talks t ON t.slug = r.related_slug</span></span>
+<span id="cb8-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    GROUP BY ALL ORDER BY recommended_from DESC, t.year LIMIT 8</span></span>
+<span id="cb8-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()</span>
+<span id="cb8-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  year         speaker                                                title  recommended_from</span></span>
+<span id="cb8-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2016   Majeed Simaan            The Implicit Value of Tracking the Market                23</span></span>
+<span id="cb8-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015   Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of V                22</span></span>
+<span id="cb8-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015      Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen t                21</span></span>
+<span id="cb8-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2022 Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Tr                19</span></span>
+<span id="cb8-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2014    Ross Bennett Complex Portfolio Optimization with PortfolioAnalyti                18</span></span>
+<span id="cb8-12"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2015    Ross Bennett PortfolioAnalyticsAdvanced Moment Estimation &amp; Optim                18</span></span>
+<span id="cb8-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2014    John Burkett Portfolio OptimizationUtility, Computaton, Equities                 17</span></span>
+<span id="cb8-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2019  Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher                 17</span></span></code></pre></div></div>
+<p>All eight carry the tag <code>portfolio_optimization</code>, which is the largest tag in the file (19 talks; the next largest has 6). The graph sends many starting points to the same hub. A graph layer is only as even as its tags.</p>
+</section>
+<section id="the-chart" class="level2">
+<h2 class="anchored" data-anchor-id="the-chart">The chart</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">import</span> matplotlib.pyplot <span class="im" style="color: #00769E;
+background-color: null;
+font-style: inherit;">as</span> plt</span>
+<span id="cb9-2"></span>
+<span id="cb9-3">per_year <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> con.sql(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span></span>
+<span id="cb9-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT year, count(*) AS agenda_rows,</span></span>
+<span id="cb9-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">           count(*) FILTER (slug IN (FROM notes SELECT slug)) AS with_note</span></span>
+<span id="cb9-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM talks GROUP BY year ORDER BY year</span></span>
+<span id="cb9-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"""</span>).df()</span>
+<span id="cb9-8"></span>
+<span id="cb9-9">fig, ax <span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span> plt.subplots(figsize<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8</span>, <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">4.2</span>), dpi<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">120</span>)</span>
+<span id="cb9-10">ax.bar(per_year[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"year"</span>], per_year[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"agenda_rows"</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#c9d6e2"</span>, width<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.75</span>, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"agenda rows"</span>)</span>
+<span id="cb9-11">ax.bar(per_year[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"year"</span>], per_year[<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"with_note"</span>], color<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2f6f9f"</span>, width<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.75</span>, label<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"talks with a note"</span>)</span>
+<span id="cb9-12">ax.set_title(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"The archive by conference year"</span>, loc<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"left"</span>)</span>
+<span id="cb9-13">ax.set_ylabel(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"count"</span>)</span>
+<span id="cb9-14">ax.set_xticks(<span class="bu" style="color: null;
+background-color: null;
+font-style: inherit;">range</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2009</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2026</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>))</span>
+<span id="cb9-15">ax.legend(frameon<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="va" style="color: #111111;
+background-color: null;
+font-style: inherit;">False</span>)</span>
+<span id="cb9-16">fig.savefig(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"osqf-archive-by-year.png"</span>, facecolor<span class="op" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">=</span><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"white"</span>)</span></code></pre></div></div>
+</section>
+<section id="what-to-take-from-it" class="level2">
+<h2 class="anchored" data-anchor-id="what-to-take-from-it">What to take from it</h2>
+<ul>
+<li><strong>One file was enough.</strong> Documents, BM25, embeddings and a graph table live in a 33 MB DuckDB database that any language with a DuckDB client can open. Nothing has to be running.</li>
+<li><strong>Exact vector search is fine at this scale.</strong> One talk’s neighbours take about 10 milliseconds, and the all-pairs comparison in the overlap query took a few seconds.</li>
+<li><strong>Check that a second retrieval layer adds something.</strong> The overlap query above is a cheap test to run before paying for the layer.</li>
+<li><strong>The notes are machine-written.</strong> A 14-billion-parameter open-weight model filled a fixed template from each deck. Every key finding must carry a quote from the deck, and about 69% of those quotes validate against the extracted text. Use a note to find a deck, then read the deck.</li>
+<li><strong>The talks belong to their speakers.</strong> The file holds derived notes and links, not slides. If you use what a talk says, cite the speaker and the talk.</li>
+</ul>
+<p>Text is also not the whole story for slide decks, which are full of charts and tables. The project’s <a href="https://github.com/travisjakel/osqf-archive/blob/main/docs/decision_matrix.md">decision matrix</a> and <a href="https://github.com/travisjakel/osqf-archive/blob/main/docs/paper.pdf">paper</a> measure when plain text, OCR or page images are the right layer. The repository also has an MCP server over this same file, with setup steps in <a href="https://github.com/travisjakel/osqf-archive/blob/main/osqf_mcp/CLIENT_SETUP.md"><code>osqf_mcp/CLIENT_SETUP.md</code></a>.</p>
+<p><em>Run with Python 3.12.10, duckdb 2.0.1, pandas 3.1.2 and matplotlib 3.11.2. The script that produced every output above is in this blog’s repository under <code>_runs/osqf_py.py</code>.</em></p>
+
+
+</section>
+
+ ]]></description>
+  <category>Python</category>
+  <category>DuckDB</category>
+  <category>retrieval</category>
+  <category>embeddings</category>
+  <category>finance</category>
+  <guid>https://travisjakel.github.io/blog/posts/osqf-archive-python/</guid>
+  <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://travisjakel.github.io/blog/posts/osqf-archive-python/osqf-archive-by-year.png" medium="image" type="image/png" height="76" width="144"/>
+</item>
 <item>
   <title>Turn a whole book into a queryable knowledge graph in Python</title>
   <dc:creator>Travis Jakel</dc:creator>

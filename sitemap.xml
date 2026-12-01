@@ -2,34 +2,42 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://travisjakel.github.io/blog/python.html</loc>
-    <lastmod>2026-12-01T04:20:41.876Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.158Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/index.html</loc>
-    <lastmod>2026-12-01T04:20:41.874Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.155Z</lastmod>
+  </url>
+  <url>
+    <loc>https://travisjakel.github.io/blog/posts/osqf-archive-python/index.html</loc>
+    <lastmod>2026-12-01T21:48:33.157Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/posts/okf-python-rag/index.html</loc>
-    <lastmod>2026-12-01T04:20:41.875Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.157Z</lastmod>
+  </url>
+  <url>
+    <loc>https://travisjakel.github.io/blog/posts/osqf-archive-r/index.html</loc>
+    <lastmod>2026-12-01T21:48:33.157Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/about.html</loc>
-    <lastmod>2026-12-01T04:20:41.874Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.155Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/posts/iml-book-python/index.html</loc>
-    <lastmod>2026-12-01T04:20:41.875Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.156Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/posts/iml-book-r/index.html</loc>
-    <lastmod>2026-12-01T04:20:41.875Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.157Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/posts/okf-r-duckdb/index.html</loc>
-    <lastmod>2026-12-01T04:20:41.875Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.157Z</lastmod>
   </url>
   <url>
     <loc>https://travisjakel.github.io/blog/r.html</loc>
-    <lastmod>2026-12-01T04:20:41.876Z</lastmod>
+    <lastmod>2026-12-01T21:48:33.158Z</lastmod>
   </url>
 </urlset>

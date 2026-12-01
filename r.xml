@@ -10,7 +10,898 @@
 <atom:link href="https://travisjakel.github.io/blog/r.xml" rel="self" type="application/rss+xml"/>
 <description>Posts with R code. This page&#39;s feed (r.xml) is the one given to R-bloggers.</description>
 <generator>quarto-1.11.9</generator>
-<lastBuildDate>Mon, 30 Nov 2026 00:00:00 GMT</lastBuildDate>
+<lastBuildDate>Tue, 01 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>Eighteen years of R/Finance talks in one DuckDB file</title>
+  <dc:creator>Travis Jakel</dc:creator>
+  <link>https://travisjakel.github.io/blog/posts/osqf-archive-r/</link>
+  <description><![CDATA[ 
+
+
+
+
+<p>The R/Finance conference in Chicago, now osQF, has put its slide decks online since 2009. That is a remarkable public record of how quantitative finance gets done in R, and it is hard to use: hundreds of PDFs and PowerPoint files, one agenda page per year. If you half remember a talk about GARCH estimates changing with the optimizer, you are left clicking through agendas.</p>
+<p>I built <a href="https://github.com/travisjakel/osqf-archive"><strong>osqf-archive</strong></a> to fix that for myself, and released it. It reads every deck, writes a structured note per talk, and packs the notes, a full-text index, embeddings and a talk graph into one DuckDB file. This post shows what you can do with that file from R, using nothing but <code>DBI</code>, <code>duckdb</code> and <code>data.table</code>.</p>
+<p>Two disclosures. I wrote the project. And it is independent and unofficial: it is not affiliated with or endorsed by the osQF conference, its committee, or the University of Illinois Chicago.</p>
+<section id="get-the-file" class="level2">
+<h2 class="anchored" data-anchor-id="get-the-file">Get the file</h2>
+<p>The database is a release asset, about 33 MB. The link below is pinned to the v0.2 release, so the outputs in this post stay reproducible.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(DBI)</span>
+<span id="cb1-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(duckdb)</span>
+<span id="cb1-3"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(data.table)</span>
+<span id="cb1-4"></span>
+<span id="cb1-5">url <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb"</span></span>
+<span id="cb1-6"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">download.file</span>(url, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"notes.duckdb"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">mode =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"wb"</span>)</span>
+<span id="cb1-7"></span>
+<span id="cb1-8">con <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbConnect</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">duckdb</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"notes.duckdb"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">read_only =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>))</span>
+<span id="cb1-9"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbExecute</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"INSTALL fts; LOAD fts;"</span>)   <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;"># DuckDB's full-text extension</span></span>
+<span id="cb1-10"></span>
+<span id="cb1-11"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT table_name FROM duckdb_tables()</span></span>
+<span id="cb1-12"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">                 WHERE schema_name = 'main' ORDER BY table_name"</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>table_name</span>
+<span id="cb1-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; [1] "about_info"    "chunks"        "experts"       "notes"         "paper_chunks"  "paper_links"</span></span>
+<span id="cb1-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; [7] "related_talks" "talk_tags"     "talks"</span></span></code></pre></div></div>
+<p>Nine tables. <code>talks</code> is the agenda, one row per entry. <code>notes</code> holds one markdown note per talk that had a readable deck. <code>chunks</code> is those notes cut by section, plus a one-sentence <code>Card</code> summary of each talk, and every chunk has a 768-dimension embedding. <code>related_talks</code> and <code>experts</code> are precomputed from a graph of talks, topics and speakers.</p>
+</section>
+<section id="what-is-in-it" class="level2">
+<h2 class="anchored" data-anchor-id="what-is-in-it">What is in it</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1">talks <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.data.table</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT * FROM talks"</span>))</span>
+<span id="cb2-2">noted <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT slug FROM notes"</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>slug</span>
+<span id="cb2-3">talks[, has_note <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="er" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">=</span> slug <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">%in%</span> noted]</span>
+<span id="cb2-4"></span>
+<span id="cb2-5">talks[, .(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">agenda_rows =</span> .N, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">with_note =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(has_note)), keyby <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> year]</span>
+<span id="cb2-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     year agenda_rows with_note</span></span>
+<span id="cb2-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  1: 2009          16        16</span></span>
+<span id="cb2-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2: 2010          38        30</span></span>
+<span id="cb2-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  3: 2011          48        37</span></span>
+<span id="cb2-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  4: 2012          60        45</span></span>
+<span id="cb2-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  5: 2013          60        44</span></span>
+<span id="cb2-12"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  6: 2014          62        45</span></span>
+<span id="cb2-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  7: 2015          67        49</span></span>
+<span id="cb2-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  8: 2016          74        56</span></span>
+<span id="cb2-15"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  9: 2017          75        57</span></span>
+<span id="cb2-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 10: 2018          77        59</span></span>
+<span id="cb2-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 11: 2019          80        62</span></span>
+<span id="cb2-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 12: 2022          48        30</span></span>
+<span id="cb2-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 13: 2023          58        40</span></span>
+<span id="cb2-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 14: 2024          31        24</span></span>
+<span id="cb2-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 15: 2025          41        32</span></span></code></pre></div></div>
+<p>835 agenda rows and 626 notes across fifteen conferences. Rows without a note are panels, breaks, and talks whose slides were never posted. There is nothing for 2020 and 2021 in the archive.</p>
+<p>Who keeps coming back?</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1">talks[has_note <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">&amp;</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">nzchar</span>(speaker),</span>
+<span id="cb3-2">      .(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">talks =</span> .N, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">first =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">min</span>(year), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">last =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">max</span>(year)),</span>
+<span id="cb3-3">      by <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> speaker][<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">order</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>talks, speaker)][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>]</span>
+<span id="cb3-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;               speaker talks first last</span></span>
+<span id="cb3-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  1: Dirk Eddelbuettel    12  2009 2019</span></span>
+<span id="cb3-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2:       Ilya Kipnis     9  2015 2025</span></span>
+<span id="cb3-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  3:        Kris Boudt     9  2013 2025</span></span>
+<span id="cb3-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  4:      Thomas Harte     8  2013 2025</span></span>
+<span id="cb3-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  5:      Michael Kane     7  2014 2025</span></span>
+<span id="cb3-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  6:    Bernhard Pfaff     6  2013 2018</span></span>
+<span id="cb3-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  7:       Bryan Lewis     6  2013 2018</span></span>
+<span id="cb3-12"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  8:       David Ardia     6  2013 2022</span></span>
+<span id="cb3-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  9:   Kyle Balkissoon     6  2015 2025</span></span>
+<span id="cb3-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 10:     Majeed Simaan     6  2015 2023</span></span>
+<span id="cb3-15"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 11:      Mark Bennett     6  2014 2025</span></span>
+<span id="cb3-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 12:    Michael Kapler     6  2013 2019</span></span></code></pre></div></div>
+<p>These counts undercount some people. Speaker names are stored the way each year’s agenda printed them, and the early agendas often printed a surname only, so “Boudt” in 2010 and “Kris Boudt” in 2013 are two different strings here.</p>
+</section>
+<section id="search-it" class="level2">
+<h2 class="anchored" data-anchor-id="search-it">Search it</h2>
+<p>The file carries a persisted BM25 index over <code>chunks</code>, built with DuckDB’s <code>fts</code> extension. That means keyword search works with no model at all. A small wrapper that scores chunks, keeps each talk’s best section, and joins the agenda back on:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1">osqf_search <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(query, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">k =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">5</span>) {</span>
+<span id="cb4-2">  sql <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb4-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT slug, section, score</span></span>
+<span id="cb4-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM (SELECT slug, section, fts_main_chunks.match_bm25(chunk_id, ?) AS score</span></span>
+<span id="cb4-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">          FROM chunks)</span></span>
+<span id="cb4-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    WHERE score IS NOT NULL</span></span>
+<span id="cb4-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    ORDER BY score DESC"</span></span>
+<span id="cb4-8">  hits <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.data.table</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, sql, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">params =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(query)))</span>
+<span id="cb4-9">  best <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> hits[, .(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">max</span>(score), <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">section =</span> section[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">which.max</span>(score)]), by <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> slug]</span>
+<span id="cb4-10">  best <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">merge</span>(best, talks[, .(slug, year, speaker, title)], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"slug"</span>)</span>
+<span id="cb4-11">  best[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">order</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>score)][<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">seq_len</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">min</span>(k, .N)),</span>
+<span id="cb4-12">       .(year, speaker, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">substr</span>(title, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">52</span>), section, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">score =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(score, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>))]</span>
+<span id="cb4-13">}</span>
+<span id="cb4-14"></span>
+<span id="cb4-15"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">osqf_search</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"regime switching"</span>)</span>
+<span id="cb4-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    year          speaker                                                title      section score</span></span>
+<span id="cb4-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 1: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin         Card  5.13</span></span>
+<span id="cb4-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 2: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.00</span></span>
+<span id="cb4-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 3: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  4.86</span></span>
+<span id="cb4-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 4: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Model         Card  4.85</span></span>
+<span id="cb4-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 5: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  4.61</span></span></code></pre></div></div>
+<p>And the half-remembered talk from the top of the post:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">osqf_search</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"garch optimizer starting values"</span>)</span>
+<span id="cb5-2"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    year           speaker                                                title       section score</span></span>
+<span id="cb5-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  4.85</span></span>
+<span id="cb5-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 2: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.54</span></span>
+<span id="cb5-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 3: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.40</span></span>
+<span id="cb5-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 4: 2017     Keven Bluteau Forecasting Performance of Markov-Switching GARCH Mo          Card  3.02</span></span>
+<span id="cb5-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 5: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  2.91</span></span></code></pre></div></div>
+<p>Chalabi, 2009, first hit. A talk with a posted deck has a <code>file_url</code> in <code>talks</code> pointing at the file on the conference’s own hosting, so the next step is to open the real slides.</p>
+<p>Each note is split into the same sections. Here is the Methods section of one:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">cat</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT text FROM chunks</span></span>
+<span id="cb6-2"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">                     WHERE slug = '2015__alexander_mcneil' AND section = 'Methods'"</span>)<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>text)</span>
+<span id="cb6-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; ## Methods</span></span>
+<span id="cb6-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; - matrix exponential for transition probability estimation</span></span>
+<span id="cb6-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; - Black-Scholes formula for equity/debt pricing</span></span>
+<span id="cb6-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; - FFT-based portfolio loss distribution computation</span></span>
+<span id="cb6-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; - generalized linear mixed models (GLMM) for default data calibration</span></span></code></pre></div></div>
+</section>
+<section id="what-the-conference-talked-about-by-year" class="level2">
+<h2 class="anchored" data-anchor-id="what-the-conference-talked-about-by-year">What the conference talked about, by year</h2>
+<p>The same index answers a different kind of question: how often does a term come up each year? <code>conjunctive := 1</code> makes a multi-word query require every word.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1">term_by_year <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(term) {</span>
+<span id="cb7-2">  sql <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb7-3"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    SELECT DISTINCT c.slug</span></span>
+<span id="cb7-4"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    FROM chunks c</span></span>
+<span id="cb7-5"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    WHERE fts_main_chunks.match_bm25(c.chunk_id, ?, conjunctive := 1) IS NOT NULL"</span></span>
+<span id="cb7-6">  hit <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, sql, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">params =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">list</span>(term))<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">$</span>slug</span>
+<span id="cb7-7">  talks[has_note <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>, .(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">term =</span> term, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">talks =</span> .N, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">hits =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">sum</span>(slug <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">%in%</span> hit)), keyby <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">=</span> year]</span>
+<span id="cb7-8">}</span>
+<span id="cb7-9"></span>
+<span id="cb7-10">terms <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">c</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"garch"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"bayesian"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"machine learning"</span>, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"high frequency"</span>)</span>
+<span id="cb7-11">trend <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">rbindlist</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">lapply</span>(terms, term_by_year))</span>
+<span id="cb7-12">trend[, share <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">:</span><span class="er" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">=</span> hits <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">/</span> talks]</span>
+<span id="cb7-13"></span>
+<span id="cb7-14"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dcast</span>(trend, year <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span> term, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">value.var =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"hits"</span>)</span>
+<span id="cb7-15"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     year bayesian garch high frequency machine learning</span></span>
+<span id="cb7-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  1: 2009        5     2              0                0</span></span>
+<span id="cb7-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2: 2010        0     2              0                0</span></span>
+<span id="cb7-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  3: 2011        1     0              2                1</span></span>
+<span id="cb7-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  4: 2012        2     0              3                0</span></span>
+<span id="cb7-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  5: 2013        5     2              2                0</span></span>
+<span id="cb7-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  6: 2014        4     2              4                1</span></span>
+<span id="cb7-22"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  7: 2015        0     1              3                2</span></span>
+<span id="cb7-23"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  8: 2016        2     1              5                4</span></span>
+<span id="cb7-24"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  9: 2017        5     6              3                6</span></span>
+<span id="cb7-25"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 10: 2018        2     3              2                7</span></span>
+<span id="cb7-26"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 11: 2019        5     5              3                4</span></span>
+<span id="cb7-27"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 12: 2022        0     0              0                5</span></span>
+<span id="cb7-28"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 13: 2023        3     0              0                6</span></span>
+<span id="cb7-29"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 14: 2024        2     0              1                2</span></span>
+<span id="cb7-30"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 15: 2025        2     0              1                4</span></span></code></pre></div></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">library</span>(ggplot2)</span>
+<span id="cb8-2"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">ggplot</span>(trend, <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">aes</span>(year, share)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-3">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">geom_col</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">fill =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"#2f6f9f"</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">width =</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0.75</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-4">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">facet_wrap</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">~</span>term, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">ncol =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">2</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-5">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">scale_y_continuous</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">labels =</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(x) <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">paste0</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">100</span> <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">*</span> x), <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"%"</span>)) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-6">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">labs</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">x =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">NULL</span>, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">y =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"share of that year's talks with a note"</span>) <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">+</span></span>
+<span id="cb8-7">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">theme_minimal</span>(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">base_size =</span> <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>)</span></code></pre></div></div>
+<div class="quarto-figure quarto-figure-center">
+<figure class="figure">
+<p><img src="https://travisjakel.github.io/blog/posts/osqf-archive-r/osqf-terms-by-year.png" class="img-fluid figure-img"></p>
+<figcaption>Share of each year’s talks whose note matches a term. Machine learning rises from 2016; GARCH has no match after 2019.</figcaption>
+</figure>
+</div>
+<p>Machine learning is rare before 2016 and from 2022 on it is the most common of the four terms, or tied for it, every year. GARCH matches 24 talks through 2019 and none after. Read this as a sketch. The counts are small, a term has to appear in a note that a language model wrote from the slides, and a talk can use GARCH without the note saying so.</p>
+</section>
+<section id="related-talks-and-recurring-experts" class="level2">
+<h2 class="anchored" data-anchor-id="related-talks-and-recurring-experts">Related talks and recurring experts</h2>
+<p>Two tables come precomputed from a graph that links talks to their topics, tags and speakers, ranked with Personalized PageRank. <code>related_talks</code> answers “what else should I read after this one”:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1">related <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.data.table</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT * FROM related_talks"</span>))</span>
+<span id="cb9-2">show_related <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="cf" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">function</span>(s) {</span>
+<span id="cb9-3">  r <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">merge</span>(related[slug <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> s],</span>
+<span id="cb9-4">             talks[, .(<span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">related_slug =</span> slug, year, speaker, title)], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"related_slug"</span>)</span>
+<span id="cb9-5">  r[<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">order</span>(rank), .(rank, year, speaker, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">substr</span>(title, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">60</span>), lift)]</span>
+<span id="cb9-6">}</span>
+<span id="cb9-7"></span>
+<span id="cb9-8">talks[slug <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2009__diethelm_wuertz"</span>, .(year, speaker, title)]</span>
+<span id="cb9-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    year         speaker                                               title</span></span>
+<span id="cb9-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 1: 2009 Diethelm Wuertz Portfolio Analysis and Optimization with R/Rmetrics</span></span>
+<span id="cb9-11"></span>
+<span id="cb9-12"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">show_related</span>(<span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2009__diethelm_wuertz"</span>)</span>
+<span id="cb9-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     rank year           speaker                                                        title lift</span></span>
+<span id="cb9-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  1:    1 2015     Majeed Simaan Global Minimum Variance Portfolio: a Horse Race of Volatilit 5.89</span></span>
+<span id="cb9-15"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2:    2 2015      Ross Bennett  PortfolioAnalyticsAdvanced Moment Estimation &amp; Optimization 5.75</span></span>
+<span id="cb9-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  3:    3 2014      Ross Bennett       Complex Portfolio Optimization with PortfolioAnalytics 5.75</span></span>
+<span id="cb9-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  4:    4 2014      John Burkett Portfolio OptimizationUtility, Computaton, Equities Applicat 5.67</span></span>
+<span id="cb9-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  5:    5 2015        Steven Pav Portfolio Cramer-Rao Bounds (why bad things happen to good q 5.55</span></span>
+<span id="cb9-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  6:    6 2022   Jerzy Pawlowski Package backpack for Fast Backtest Simulations of Trading St 5.44</span></span>
+<span id="cb9-20"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  7:    7 2019    Dries Cornilly mvskPortfolios: portfolio tilting to harvest higher moment g 5.40</span></span>
+<span id="cb9-21"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  8:    8 2010             Boudt Portfolio Optimization with Conditional Value-at-Risk Budget 5.15</span></span>
+<span id="cb9-22"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  9:    9 2016     Majeed Simaan                    The Implicit Value of Tracking the Market 5.05</span></span>
+<span id="cb9-23"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 10:   10 2013 Ronald Hochreiter                   Financial Portfolio Optimization with (O)R 4.95</span></span></code></pre></div></div>
+<p>A 2009 Rmetrics talk leads to portfolio optimization talks by other people from 2010 to 2022. <code>experts</code> is the same graph read the other way, speakers ranked per topic:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1">experts <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.data.table</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"SELECT * FROM experts"</span>))</span>
+<span id="cb10-2">experts[entity <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"topics/portfolio_optimization"</span>, .(rank, speaker, n_talks, score)]</span>
+<span id="cb10-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;     rank           speaker n_talks score</span></span>
+<span id="cb10-4"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  1:    1      Ross Bennett       2 38.86</span></span>
+<span id="cb10-5"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  2:    2     Majeed Simaan       2 36.98</span></span>
+<span id="cb10-6"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  3:    3      John Burkett       2 34.07</span></span>
+<span id="cb10-7"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  4:    4        Steven Pav       1 18.78</span></span>
+<span id="cb10-8"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  5:    5   Jerzy Pawlowski       1 18.39</span></span>
+<span id="cb10-9"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  6:    6    Dries Cornilly       1 18.26</span></span>
+<span id="cb10-10"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  7:    7             Boudt       1 17.42</span></span>
+<span id="cb10-11"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  8:    8 Ronald Hochreiter       1 16.73</span></span>
+<span id="cb10-12"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;  9:    9        Laura Vana       1 16.73</span></span>
+<span id="cb10-13"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 10:   10   Pedro Alexander       1 16.73</span></span></code></pre></div></div>
+<p>“Expert” here means “spoke on this topic at this conference, weighted by how specific the topic is”. It says nothing about anyone’s standing outside these agendas.</p>
+</section>
+<section id="more-like-this-without-a-model" class="level2">
+<h2 class="anchored" data-anchor-id="more-like-this-without-a-model">More like this, without a model</h2>
+<p>Every chunk carries an embedding from <code>nomic-embed-text</code>. Embedding a new query needs that model running somewhere, but comparing two talks that are already in the file needs only DuckDB’s <code>array_cosine_similarity</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1">talks[slug <span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">==</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"2013__kris_boudt"</span>, .(year, speaker, title)]</span>
+<span id="cb11-2"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    year    speaker                                                                   title</span></span>
+<span id="cb11-3"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 1: 2013 Kris Boudt Regime Switches in Volatility and Correlation of Financial Institutions</span></span>
+<span id="cb11-4"></span>
+<span id="cb11-5">similar <span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;">&lt;-</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">as.data.table</span>(<span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbGetQuery</span>(con, <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"</span></span>
+<span id="cb11-6"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">  SELECT b.slug, max(array_cosine_similarity(a.embedding, b.embedding)) AS cosine</span></span>
+<span id="cb11-7"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">  FROM chunks a, chunks b</span></span>
+<span id="cb11-8"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">  WHERE a.chunk_id = '2013__kris_boudt::Topics'</span></span>
+<span id="cb11-9"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">    AND b.section = 'Topics' AND b.slug &lt;&gt; a.slug</span></span>
+<span id="cb11-10"><span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">  GROUP BY b.slug ORDER BY cosine DESC LIMIT 5"</span>))</span>
+<span id="cb11-11"></span>
+<span id="cb11-12"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">merge</span>(similar, talks[, .(slug, year, speaker, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">title =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">substr</span>(title, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">55</span>))], <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">by =</span> <span class="st" style="color: #20794D;
+background-color: null;
+font-style: inherit;">"slug"</span>)[</span>
+<span id="cb11-13">  <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">order</span>(<span class="sc" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">-</span>cosine), .(year, speaker, title, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">cosine =</span> <span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">round</span>(cosine, <span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">3</span>))]</span>
+<span id="cb11-14"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt;    year          speaker                                                   title cosine</span></span>
+<span id="cb11-15"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 1: 2009    Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.878</span></span>
+<span id="cb11-16"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 2: 2017      David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.876</span></span>
+<span id="cb11-17"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 3: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Models i  0.876</span></span>
+<span id="cb11-18"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 4: 2012    Rob McCulloch                          Cholesky Stochastic Volatility  0.870</span></span>
+<span id="cb11-19"><span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">#&gt; 5: 2017 Leopoldo Catania Generalized Autoregressive Score Models in RThe GAS Pac  0.869</span></span></code></pre></div></div>
+<p>For free-text semantic search, the repository’s <a href="https://github.com/travisjakel/osqf-archive/blob/main/R/query.R"><code>R/query.R</code></a> embeds the query with a local model and runs the same comparison.</p>
+</section>
+<section id="what-to-keep-in-mind" class="level2">
+<h2 class="anchored" data-anchor-id="what-to-keep-in-mind">What to keep in mind</h2>
+<ul>
+<li><strong>The notes are machine-written.</strong> A 14-billion-parameter open-weight model read each deck and filled a fixed template. Every key finding has to carry a quote from the deck, and about 69% of those quotes validate against the extracted text. Treat a note as a pointer to a deck, then read the deck.</li>
+<li><strong>Titles are as scraped.</strong> Where the agenda put a title and a subtitle on separate lines, they arrive glued together (“STARSmooth”, “RThe MSGARCH Package”).</li>
+<li><strong>Slides are not in the file.</strong> Only derived notes and links are. The decks stay on the conference’s hosting, and the talks belong to their speakers. If you use what a talk says, cite the speaker and the talk.</li>
+<li><strong>Text is not the whole story.</strong> Slide decks are full of charts and tables that text extraction cannot read. The project’s <a href="https://github.com/travisjakel/osqf-archive/blob/main/docs/decision_matrix.md">decision matrix</a> and <a href="https://github.com/travisjakel/osqf-archive/blob/main/docs/paper.pdf">paper</a> measure when plain text, OCR, or page images are the right layer.</li>
+</ul>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12" style="background: #f1f3f5;"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><span class="fu" style="color: #4758AB;
+background-color: null;
+font-style: inherit;">dbDisconnect</span>(con, <span class="at" style="color: #657422;
+background-color: null;
+font-style: inherit;">shutdown =</span> <span class="cn" style="color: #8f5902;
+background-color: null;
+font-style: inherit;">TRUE</span>)</span></code></pre></div></div>
+<p>The notes are CC BY 4.0 for my own contribution, and the repository’s <code>NOTICE.md</code> has the licence details and a takedown route for speakers. Issues and corrections are welcome at <a href="https://github.com/travisjakel/osqf-archive" class="uri">https://github.com/travisjakel/osqf-archive</a>.</p>
+<p><em>Run with R 4.5.0, duckdb 1.3.2 and data.table 1.17.6. The script that produced every output above is in this blog’s repository under <code>_runs/osqf_r.R</code>.</em></p>
+
+
+</section>
+
+ ]]></description>
+  <category>R</category>
+  <category>DuckDB</category>
+  <category>finance</category>
+  <category>data.table</category>
+  <category>retrieval</category>
+  <guid>https://travisjakel.github.io/blog/posts/osqf-archive-r/</guid>
+  <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+  <media:content url="https://travisjakel.github.io/blog/posts/osqf-archive-r/osqf-terms-by-year.png" medium="image" type="image/png" height="90" width="144"/>
+</item>
 <item>
   <title>Turn a whole book into a queryable knowledge graph in R</title>
   <dc:creator>Travis Jakel</dc:creator>
