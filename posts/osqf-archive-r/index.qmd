@@ -4,11 +4,10 @@ description: >
   The osQF / R-in-Finance conference archive, 2009 to 2025, as a single DuckDB
   database you can query from R: full-text search, related talks, and a look at
   what the conference talked about each year. No model and no server needed.
-date: "2026-11-30"
+date: "2026-12-01"
 categories: [R, DuckDB, finance, data.table, retrieval]
 image: osqf-terms-by-year.png
 code-overflow: scroll
-draft: true
 ---
 
 The R/Finance conference in Chicago, now osQF, has put its slide decks online since

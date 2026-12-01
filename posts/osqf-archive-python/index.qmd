@@ -5,11 +5,10 @@ description: >
   BM25 search, nearest neighbours on stored embeddings, and a measured comparison
   of two ways to find related talks, all in SQL from Python with no vector
   database and no model.
-date: "2026-11-30"
+date: "2026-12-01"
 categories: [Python, DuckDB, retrieval, embeddings, finance]
 image: osqf-archive-by-year.png
 code-overflow: scroll
-draft: true
 ---
 
 A retrieval stack usually means a document store, a search engine and a vector
