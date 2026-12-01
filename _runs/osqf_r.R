@@ -24,7 +24,7 @@ library(duckdb)
 library(data.table)
 })
 
-url <- "https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb"
+url <- "https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb"
 cache <- Sys.getenv("OSQF_DB_CACHE", "")
 if (nzchar(cache)) file.copy(cache, "notes.duckdb", overwrite = TRUE) else
   download.file(url, "notes.duckdb", mode = "wb", quiet = TRUE)
@@ -102,7 +102,7 @@ p <- ggplot(trend, aes(year, share)) +
   labs(x = NULL, y = "share of that year's talks with a note",
        title = "What the conference talked about, 2009 to 2025",
        subtitle = "Talks whose derived note matches the term (full-text index, all words required)",
-       caption = "Source: osqf-archive v0.1 notes.duckdb. No conference talks archived for 2020 and 2021.") +
+       caption = "Source: osqf-archive v0.2 notes.duckdb. No conference talks archived for 2020 and 2021.") +
   theme_minimal(base_size = 12) +
   theme(panel.grid.minor = element_blank(), plot.title.position = "plot")
 ggsave(file.path(png_dir, "osqf-terms-by-year.png"), p, width = 8, height = 5, dpi = 120, bg = "white")

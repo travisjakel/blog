@@ -1,17 +1,17 @@
 
 #### setup ####
-source: https://github.com/travisjakel/osqf-archive/releases/download/v0.1/notes.duckdb 
-bytes: 35926016 
+source: https://github.com/travisjakel/osqf-archive/releases/download/v0.2/notes.duckdb 
+bytes: 33042432 
 [1] "about_info"    "chunks"        "experts"       "notes"         "paper_chunks"  "paper_links"  
 [7] "related_talks" "talk_tags"     "talks"        
 
 #### about ####
                 key      value
-1:          version       v0.1
-2:            built 2026-07-10
+1:          version       v0.2
+2:            built 2026-11-30
 3: n_talks_manifest        835
 4:          n_notes        626
-5:         n_chunks       4111
+5:         n_chunks       3649
 
 #### talks ####
 Key: <year>
@@ -51,17 +51,17 @@ Key: <year>
 
 #### search ####
    year          speaker                                                title      section score
-1: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.51
-2: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  5.37
-3: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin     See also  5.12
-4: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  5.10
-5: 2009    Yohan Chalabi              Econometrics and Practice: Mind the Gap       Topics  5.10
+1: 2013       Kris Boudt Regime Switches in Volatility and Correlation of Fin         Card  5.13
+2: 2010             Wang    Strategic Asset Allocation using Markov Switching       Topics  5.00
+3: 2014 Alexios Ghalanos Twinkle, twinkle little STARSmooth Transition AR Mod Applications  4.86
+4: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Model         Card  4.85
+5: 2009    Joon-Hui Yoon                      Event Study: Change-Point Model       Topics  4.61
    year           speaker                                                title       section score
-1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  5.35
-2: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.72
-3: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.66
-4: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  3.21
-5: 2018         Xiao Qiao           Correlated Idiosyncratic Volatility Shocks       Methods  2.74
+1: 2009     Yohan Chalabi              Econometrics and Practice: Mind the Gap  Key findings  4.85
+2: 2018    Petra Bakosova Seasonal Effect, Trends and Pre-Announcement DriftsF Datasets used  3.54
+3: 2013  Alexios Ghalanos    Time Varying Higher Moments and the Cost of GARCH  Key findings  3.40
+4: 2017     Keven Bluteau Forecasting Performance of Markov-Switching GARCH Mo          Card  3.02
+5: 2017 Francesco Bianchi Measuring Risk with Continuous Time Generalized Auto        Topics  2.91
 
 #### note ####
 ## Methods
@@ -83,7 +83,7 @@ Key: <year>
  7: 2015        0     1              3                2
  8: 2016        2     1              5                4
  9: 2017        5     6              3                6
-10: 2018        2     3              2                6
+10: 2018        2     3              2                7
 11: 2019        5     5              3                4
 12: 2022        0     0              0                5
 13: 2023        3     0              0                6
@@ -92,7 +92,7 @@ Key: <year>
                term talks_matching
 1:            garch             24
 2:         bayesian             38
-3: machine learning             41
+3: machine learning             42
 4:   high frequency             29
 wrote osqf-archive-r/osqf-terms-by-year.png 
 
@@ -129,12 +129,12 @@ wrote osqf-archive-r/osqf-terms-by-year.png
 #### similar ####
    year    speaker                                                                   title
 1: 2013 Kris Boudt Regime Switches in Volatility and Correlation of Financial Institutions
-   year       speaker                                                   title cosine
-1: 2017   David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.885
-2: 2009 Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.843
-3: 2012 Rob McCulloch                          Cholesky Stochastic Volatility  0.806
-4: 2014    Eric Zivot                   Modeling Financial Time Series with R  0.804
-5: 2017 Keven Bluteau Forecasting Performance of Markov-Switching GARCH Model  0.796
+   year          speaker                                                   title cosine
+1: 2009    Yohan Chalabi                 Econometrics and Practice: Mind the Gap  0.878
+2: 2017      David Ardia   Markov-Switching GARCH Models in RThe MSGARCH Package  0.876
+3: 2015     Matt Brigida Markov Regime-Switching (and some State Space) Models i  0.876
+4: 2012    Rob McCulloch                          Cholesky Stochastic Volatility  0.870
+5: 2017 Leopoldo Catania Generalized Autoregressive Score Models in RThe GAS Pac  0.869
 
 #### papers ####
     kind links talks
